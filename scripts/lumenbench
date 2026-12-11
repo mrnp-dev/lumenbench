@@ -1,0 +1,189 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
+ROOT_DIR="$(cd "$(dirname "$SCRIPT_PATH")/.." && pwd)"
+
+export PATH="$HOME/.local/bin:$PATH"
+if ! command -v npm >/dev/null 2>&1 && [[ -d "$HOME/.nvm/versions/node" ]]; then
+  NVM_NODE_BIN="$(ls -d "$HOME"/.nvm/versions/node/*/bin 2>/dev/null | sort -V | tail -n 1 || true)"
+  if [[ -n "$NVM_NODE_BIN" ]]; then
+    export PATH="$NVM_NODE_BIN:$PATH"
+  fi
+fi
+
+print_help() {
+  cat <<'EOF'
+lumenbench — CLI launcher for Lumen Bench
+
+Usage:
+  lumenbench [start] [--open]   Start Local Gateway (:8100) & Web Chat UI (:5174)
+  lumenbench dev [--open]       Same, but the gateway auto-restarts on backend code changes
+                                    (any restart interrupts in-flight loads/generations)
+  lumenbench status             Show local runtime status, Colab sessions & CU balance
+  lumenbench stop               Stop active runtime & all Colab sessions (0 CU/hr)
+  lumenbench test               Run offline lint, pytest suite, and TypeScript check
+  lumenbench help               Show this help message
+EOF
+}
+
+cmd_start() {
+  local open_browser=false
+  local reload_args=()
+  if [[ "${LUMENBENCH_DEV_RELOAD:-0}" == "1" ]]; then
+    # Dev only: restart on edits under backend/app. Branch switches, stashes or agent edits in
+    # this checkout would otherwise kill whatever is loading/generating.
+    reload_args=(--reload --reload-dir app)
+  fi
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --open|-o)
+        open_browser=true
+        shift
+        ;;
+      -h|--help)
+        print_help
+        exit 0
+        ;;
+      *)
+        echo "[lumenbench] Unknown option: $1" >&2
+        print_help >&2
+        exit 2
+        ;;
+    esac
+  done
+
+  local back_pid=""
+  local front_pid=""
+
+  cleanup() {
+    echo ""
+    echo "[lumenbench] Stopping Local Gateway and Frontend..."
+    if [[ -n "$back_pid" ]]; then kill "$back_pid" 2>/dev/null || true; fi
+    if [[ -n "$front_pid" ]]; then kill "$front_pid" 2>/dev/null || true; fi
+  }
+  trap cleanup EXIT INT TERM
+
+  echo "============================================================"
+  echo "  Lumen Bench"
+  echo "  Web Chat UI : http://127.0.0.1:5174"
+  echo "  Local API   : http://127.0.0.1:8100"
+  echo "  Repo Root   : $ROOT_DIR"
+  echo "  Note        : Uses 0 Colab CU until you boot a model/send."
+  if [[ "${LUMENBENCH_DEV_RELOAD:-0}" == "1" ]]; then
+    echo "  Mode        : dev (gateway auto-restarts on backend edits)"
+  else
+    echo "  Mode        : stable (restart lumenbench to pick up code changes)"
+  fi
+  echo "============================================================"
+
+  (
+    cd "$ROOT_DIR/backend"
+    UV_LINK_MODE=copy uv run uvicorn app.main:app --host 127.0.0.1 --port 8100 "${reload_args[@]}" --timeout-graceful-shutdown 3
+  ) &
+  back_pid=$!
+
+  (
+    cd "$ROOT_DIR/frontend"
+    npm run dev
+  ) &
+  front_pid=$!
+
+  if [[ "$open_browser" == "true" ]]; then
+    (
+      for _ in $(seq 1 30); do
+        if python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5174', timeout=1)" >/dev/null 2>&1; then
+          xdg-open "http://127.0.0.1:5174" >/dev/null 2>&1 || true
+          break
+        fi
+        sleep 0.5
+      done
+    ) &
+  fi
+
+  wait "$back_pid" "$front_pid"
+}
+
+cmd_status() {
+  echo "=== Local Gateway (http://127.0.0.1:8100) ==="
+  if python3 - <<'PY'
+import json, urllib.request
+try:
+    with urllib.request.urlopen("http://127.0.0.1:8100/api/runtime/status", timeout=2) as r:
+        print(json.dumps(json.loads(r.read().decode("utf-8")), indent=2))
+except Exception:
+    print("Local Gateway is not running.")
+PY
+  then
+    true
+  fi
+
+  echo ""
+  echo "=== Colab Active Sessions ==="
+  colab sessions 2>&1 || true
+
+  echo ""
+  echo "=== Colab Compute Units ==="
+  colab usage 2>&1 || true
+}
+
+cmd_stop() {
+  echo "[lumenbench] Stopping Local Gateway runtime (if running)..."
+  python3 - <<'PY'
+import urllib.request
+try:
+    req = urllib.request.Request("http://127.0.0.1:8100/api/runtime/stop", method="POST", data=b"")
+    with urllib.request.urlopen(req, timeout=15) as r:
+        print("[lumenbench] Gateway runtime stopped:", r.read().decode("utf-8"))
+except Exception:
+    pass
+PY
+  echo "[lumenbench] Ensuring all Colab VMs are stopped..."
+  colab stop --all 2>&1 || true
+}
+
+cmd_test() {
+  echo "[lumenbench] Running ruff + pytest (0 CU)..."
+  (
+    cd "$ROOT_DIR/backend"
+    UV_LINK_MODE=copy uv run ruff check --select E,F,W --ignore E501 app tests ../worker
+    UV_LINK_MODE=copy uv run pytest -v ../backend/tests ../worker/tests
+  )
+  echo "[lumenbench] Running TypeScript check..."
+  (
+    cd "$ROOT_DIR/frontend"
+    npx tsc --noEmit
+  )
+}
+
+SUBCMD="${1:-start}"
+case "$SUBCMD" in
+  start)
+    if [[ $# -gt 0 ]]; then shift; fi
+    cmd_start "$@"
+    ;;
+  --open|-o)
+    cmd_start "$@"
+    ;;
+  dev)
+    shift
+    LUMENBENCH_DEV_RELOAD=1 cmd_start "$@"
+    ;;
+  status)
+    cmd_status
+    ;;
+  stop)
+    cmd_stop
+    ;;
+  test)
+    cmd_test
+    ;;
+  help|-h|--help)
+    print_help
+    ;;
+  *)
+    echo "[lumenbench] Unknown command: $SUBCMD" >&2
+    print_help >&2
+    exit 2
+    ;;
+esac

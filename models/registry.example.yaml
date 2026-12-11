@@ -1,0 +1,25 @@
+# Lumen Bench model registry template.
+#
+# On first run this file is copied to data/registry.yaml (gitignored); your models live there,
+# so updating Lumen Bench never touches them. Add models from the web UI (Add model), through the
+# MCP server from your AI agent, or by editing data/registry.yaml. See docs/ADDING_MODELS.md.
+version: 1
+
+policy:
+  # GPUs Lumen Bench may request from Colab. A100/H100 are blocked by default because they burn
+  # compute units fastest; remove them from blocked_gpus only if you really mean to use them.
+  allowed_gpus:
+    - "L4"
+    - "G4"
+    - "T4"
+  blocked_gpus:
+    - "A100"
+    - "H100"
+  # Stop an idle Colab VM after this many minutes to save compute units.
+  default_idle_timeout_minutes: 15
+  # Model/wheel cache on your Google Drive, and the fast local copy on the VM.
+  drive_cache_root: "/content/drive/MyDrive/LumenBench"
+  nvme_cache_root: "/content/active_models"
+  prefer_nvme_staging: true
+
+models: []
