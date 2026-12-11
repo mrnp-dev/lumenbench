@@ -1,5 +1,7 @@
 # Lumen Bench
 
+[![CI](https://github.com/mrnp-dev/lumenbench/actions/workflows/ci.yml/badge.svg)](https://github.com/mrnp-dev/lumenbench/actions/workflows/ci.yml)
+
 **Run your own image, video, and chat models on Google Colab GPUs, from a private local web app.**
 
 Lumen Bench is a local web UI and gateway that boots a Google Colab GPU only when you need it,
@@ -69,6 +71,15 @@ Then add your first model from the start screen.
 
 Your models, chats, generated media and settings live in `data/` (gitignored), so updating Lumen
 Bench never touches them.
+
+## Documentation
+
+- [Adding models](docs/ADDING_MODELS.md): the app, templates, and the registry file
+- [Connect your AI agent (MCP)](docs/MCP.md): tools, setup for Claude Code / Codex / Antigravity, safety
+- [Architecture](docs/ARCHITECTURE.md): how the gateway, tunnel, worker and caches fit together
+- [HTTP API](docs/API.md): gateway endpoints, SSE events, OpenAI-compatible `/v1`
+- [Model types and adding one](docs/ADAPTERS.md)
+- [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 ## Costs and responsibility
 

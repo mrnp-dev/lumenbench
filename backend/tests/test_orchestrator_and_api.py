@@ -6,6 +6,7 @@ import asyncio
 import base64
 import io
 import json
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -419,7 +420,7 @@ async def test_drive_auth_pause_resume_and_watchdog_and_preemption(env_apps) -> 
             assert orchestrator.drive_auth_url is not None
 
             # Watchdog MUST NOT kill while AWAITING_DRIVE_AUTH
-            orchestrator.watchdog._last_activity = 0.0
+            orchestrator.watchdog._last_activity = time.monotonic() - 10_000  # long idle, regardless of host uptime
             assert await orchestrator.watchdog.check_once() is False
 
             # Complete Drive Auth -> finishes boot to READY
@@ -431,7 +432,7 @@ async def test_drive_auth_pause_resume_and_watchdog_and_preemption(env_apps) -> 
             assert orchestrator.state == RuntimeState.READY
 
             # Watchdog DOES stop when READY & idle expires
-            orchestrator.watchdog._last_activity = 0.0
+            orchestrator.watchdog._last_activity = time.monotonic() - 10_000  # long idle, regardless of host uptime
             assert await orchestrator.watchdog.check_once() is True
             assert orchestrator.state == RuntimeState.STOPPED
 
