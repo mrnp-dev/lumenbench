@@ -1,6 +1,10 @@
 import {
   Check,
   ChevronDown,
+  Copy,
+  Download,
+  Pencil,
+  Trash2,
   Loader2,
   Moon,
   PanelLeftOpen,
@@ -37,6 +41,10 @@ interface RuntimeBarProps {
   onStopGpu: () => Promise<unknown> | void;
   onStopAllGpus: () => Promise<unknown> | void;
   onOpenAddModel: () => void;
+  onEditModel?: (model: ModelConfig) => void;
+  onDuplicateModel?: (model: ModelConfig) => void;
+  onExportModel?: (model: ModelConfig) => Promise<unknown> | void;
+  onDeleteModel?: (model: ModelConfig) => Promise<unknown> | void;
   onToggleParams: () => void;
   onToggleTheme: () => void;
 }
@@ -79,6 +87,10 @@ export function RuntimeBar({
   onStopGpu,
   onStopAllGpus,
   onOpenAddModel,
+  onEditModel,
+  onDuplicateModel,
+  onExportModel,
+  onDeleteModel,
   onToggleParams,
   onToggleTheme,
 }: RuntimeBarProps) {
@@ -178,8 +190,8 @@ export function RuntimeBar({
                   const selected = m.id === selectedModelId;
                   const loaded = session.active_model_id === m.id;
                   return (
+                    <div key={m.id} className="group relative">
                     <button
-                      key={m.id}
                       type="button"
                       onClick={() => {
                         setMenuOpen(false);
@@ -219,6 +231,36 @@ export function RuntimeBar({
                       </div>
                       {selected && <Check className="mt-0.5 h-4 w-4 shrink-0 text-zinc-900 dark:text-white" />}
                     </button>
+                    <div className="absolute right-1.5 top-1.5 hidden items-center gap-0.5 rounded-lg bg-white/95 p-0.5 shadow-sm group-hover:flex dark:bg-[#2a2a2a]/95">
+                      {(
+                        [
+                          ["Edit", Pencil, onEditModel],
+                          ["Duplicate", Copy, onDuplicateModel],
+                          ["Export YAML", Download, onExportModel],
+                          ["Delete", Trash2, onDeleteModel],
+                        ] as const
+                      ).map(([title, Icon, handler]) =>
+                        handler ? (
+                          <button
+                            key={title}
+                            type="button"
+                            title={title}
+                            aria-label={`${title} ${m.name}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setMenuOpen(false);
+                              void handler(m);
+                            }}
+                            className={`rounded-md p-1 text-zinc-500 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-white/10 ${
+                              title === "Delete" ? "hover:text-rose-600" : "hover:text-zinc-900 dark:hover:text-white"
+                            }`}
+                          >
+                            <Icon className="h-3.5 w-3.5" />
+                          </button>
+                        ) : null,
+                      )}
+                    </div>
+                    </div>
                   );
                 })}
               </div>
@@ -233,7 +275,7 @@ export function RuntimeBar({
                   className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 dark:text-zinc-200 dark:hover:bg-white/10"
                 >
                   <Plus className="h-3.5 w-3.5" />
-                  Add Model to Registry
+                  Add a model
                 </button>
               </div>
             </div>

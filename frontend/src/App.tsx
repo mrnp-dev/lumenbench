@@ -1,7 +1,7 @@
 import { AlertTriangle, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, sendMessageStream } from "./api";
-import { AddModelModal } from "./components/AddModelModal";
+import { ModelEditor } from "./components/ModelEditor";
 import { ArtifactsPage } from "./components/ArtifactsPage";
 import { ChatThread } from "./components/ChatThread";
 import { Composer } from "./components/Composer";
@@ -101,7 +101,14 @@ export function App() {
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [showAddModel, setShowAddModel] = useState(false);
+  // Add / Edit / Duplicate model dialog (null = closed).
+  const [modelEditor, setModelEditor] = useState<{ mode: "create" | "edit"; initial: Record<string, unknown> | null } | null>(null);
+  const openAddModel = () => setModelEditor({ mode: "create", initial: null });
+  const refreshModels = async () => {
+    const res = await api.getModels();
+    setModels(res.models);
+    return res.models;
+  };
   const [showDriveCache, setShowDriveCache] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showLogs, setShowLogs] = useState(false);
@@ -704,7 +711,32 @@ export function App() {
             await withBanner(api.stopRuntime(targetConv, false));
           }}
           onStopAllGpus={handleStopAllGpus}
-          onOpenAddModel={() => setShowAddModel(true)}
+          onOpenAddModel={openAddModel}
+          onEditModel={(m) => setModelEditor({ mode: "edit", initial: m as unknown as Record<string, unknown> })}
+          onDuplicateModel={(m) =>
+            setModelEditor({
+              mode: "create",
+              initial: { ...(m as unknown as Record<string, unknown>), id: `${m.id}-copy`, name: `${m.name} (copy)` },
+            })
+          }
+          onExportModel={(m) =>
+            withBanner(
+              api.exportModel(m.id).then((text) => {
+                const url = URL.createObjectURL(new Blob([text], { type: "application/x-yaml" }));
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = `${m.id}.yaml`;
+                a.click();
+                URL.revokeObjectURL(url);
+              }),
+            )
+          }
+          onDeleteModel={async (m) => {
+            if (!window.confirm(`Delete "${m.name}" from your models? Downloaded files in Drive stay until you clear the cache.`)) return;
+            await withBanner(api.deleteModel(m.id));
+            const remaining = await refreshModels();
+            if (selectedModelId === m.id) setSelectedModelId(remaining[0]?.id ?? "");
+          }}
           onToggleParams={() => setShowParams((v) => !v)}
           onToggleTheme={toggleTheme}
         />
@@ -724,7 +756,7 @@ export function App() {
         <div className="flex min-h-0 flex-1">
           <main className="flex min-w-0 flex-1 flex-col">
             <ChatThread
-              onAddModel={() => setShowAddModel(true)}
+              onAddModel={openAddModel}
               messages={messages}
               activeModel={activeModel}
               streamingText={streamingText}
@@ -809,14 +841,15 @@ export function App() {
         }
       />
 
-      <AddModelModal
-        open={showAddModel}
+      <ModelEditor
+        open={modelEditor !== null}
+        mode={modelEditor?.mode ?? "create"}
+        initial={modelEditor?.initial ?? null}
         policy={policy}
-        onClose={() => setShowAddModel(false)}
-        onSubmit={async (payload) => {
-          const created = await api.createModel(payload);
-          setModels((prev) => [...prev, created]);
-          setSelectedModelId(created.id);
+        onClose={() => setModelEditor(null)}
+        onSaved={async (saved) => {
+          await refreshModels();
+          setSelectedModelId(saved.id);
         }}
       />
 

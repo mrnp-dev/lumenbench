@@ -1,5 +1,9 @@
 import type {
+  AdapterCatalog,
   AppSettings,
+  InspectResult,
+  ModelTemplate,
+  ValidationResult,
   Artifact,
   Conversation,
   DriveCacheStatus,
@@ -52,6 +56,40 @@ export const api = {
     reqJson<ModelConfig>(`/api/models/${encodeURIComponent(modelId)}/defaults`, {
       method: "DELETE",
     }),
+
+  getAdapters: () => reqJson<AdapterCatalog>("/api/adapters"),
+
+  inspectRepo: (repoId: string) =>
+    reqJson<InspectResult>("/api/hf/inspect", { method: "POST", body: JSON.stringify({ repo_id: repoId }) }),
+
+  validateModel: (config: Record<string, unknown>, editingId?: string | null, checkRemote = true) =>
+    reqJson<ValidationResult>("/api/models/validate", {
+      method: "POST",
+      body: JSON.stringify({ config, editing_id: editingId ?? null, check_remote: checkRemote }),
+    }),
+
+  replaceModel: (modelId: string, config: Record<string, unknown>) =>
+    reqJson<ModelConfig>(`/api/models/${encodeURIComponent(modelId)}`, {
+      method: "PUT",
+      body: JSON.stringify(config),
+    }),
+
+  exportModel: async (modelId: string): Promise<string> => {
+    const res = await fetch(`/api/models/${encodeURIComponent(modelId)}/export`);
+    if (!res.ok) throw new Error(`Export failed (HTTP ${res.status}).`);
+    return res.text();
+  },
+
+  importModel: (yamlText: string, id?: string) =>
+    reqJson<ModelConfig>("/api/models/import", { method: "POST", body: JSON.stringify({ yaml: yamlText, id }) }),
+
+  listTemplates: () => reqJson<ModelTemplate[]>("/api/templates"),
+
+  saveTemplate: (payload: { id: string; name: string; description: string; model: Record<string, unknown> }) =>
+    reqJson<ModelTemplate>("/api/templates", { method: "POST", body: JSON.stringify(payload) }),
+
+  deleteTemplate: (templateId: string) =>
+    reqJson<{ deleted: boolean }>(`/api/templates/${encodeURIComponent(templateId)}`, { method: "DELETE" }),
 
   deleteModel: (modelId: string) =>
     reqJson<{ deleted: boolean }>(`/api/models/${encodeURIComponent(modelId)}`, {

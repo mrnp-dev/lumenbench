@@ -43,6 +43,13 @@ export const mediaExt = (mime: string | null | undefined): string => {
   return "png";
 };
 
+export interface ComponentConfig {
+  id: string;
+  repo_id: string;
+  revision?: string;
+  allow_patterns?: string[] | null;
+}
+
 export interface ModelSource {
   repo_id: string;
   revision?: string;
@@ -50,6 +57,7 @@ export interface ModelSource {
   entry_model_glob?: string | null;
   mmproj_glob?: string | null;
   loras?: LoraConfig[];
+  components?: ComponentConfig[];
 }
 
 export interface ModelCapabilities {
@@ -267,4 +275,67 @@ export interface GenerationState {
   status: string | null;
   progress: { step: number; total_steps: number; percent: number } | null;
   text: string;
+}
+
+// ── Model setup (Add/Edit Model) ────────────────────────────────────────────
+
+export type FieldType = "string" | "int" | "float" | "bool" | "select" | "string_list" | "json" | "gpu";
+
+export interface FieldSpec {
+  key: string;
+  label: string;
+  type: FieldType;
+  default?: unknown;
+  help?: string;
+  options?: string[];
+  required?: boolean;
+}
+
+export interface AdapterSpec {
+  id: string;
+  label: string;
+  description: string;
+  modalities: ModelConfig["modality"][];
+  default_gpu: string;
+  source_fields: FieldSpec[];
+  runtime_fields: FieldSpec[];
+  supports_loras: boolean;
+  supports_components: boolean;
+  default_params: Record<string, unknown>;
+}
+
+export interface AdapterCatalog {
+  adapters: Record<string, AdapterSpec>;
+  common_fields: FieldSpec[];
+  lora_fields: FieldSpec[];
+  component_fields: FieldSpec[];
+}
+
+export interface ModelTemplate {
+  id: string;
+  name: string;
+  description: string;
+  builtin: boolean;
+  model: Record<string, unknown>;
+}
+
+export interface InspectResult {
+  repo_id: string;
+  exists: boolean;
+  gated: boolean;
+  kind: "model" | "lora" | "missing" | "unsupported";
+  notes: string[];
+  total_gb?: number;
+  pipeline?: string;
+  quantizations?: string[];
+  lora_files?: string[];
+  suggestion?: Record<string, unknown>;
+}
+
+export interface ValidationResult {
+  ok: boolean;
+  errors: string[];
+  warnings: string[];
+  files: { what: string; repo_id: string; files: number; gb: number }[];
+  download_gb?: number | null;
 }
