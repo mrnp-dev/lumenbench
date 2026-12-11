@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 
@@ -12,10 +14,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.colab_manager import ColabManager
 from app.config import Settings
 from app.db import Database
+from app.hf_inspect import HttpHFClient
+from app.templates_store import TemplateStore
 from app.generation import cancel_background, resume_pending_generations, spawn
 from app.media_store import MediaStore
 from app.model_registry import ModelRegistry, ensure_registry_file
-from app.routes import cache, conversations, media, models, openai_compat, runtime, settings as settings_route
+from app.routes import cache, conversations, media, model_tools, models, openai_compat, runtime, settings as settings_route
 from app.runtime_orchestrator import RuntimeOrchestrator
 from app.tunnel_manager import TunnelManager
 
@@ -28,6 +32,7 @@ def create_app(
     tunnel_factory: Callable[[int], TunnelManager] | None = None,
     worker_client_factory: Callable[..., httpx.AsyncClient] | None = None,
     start_background: bool = True,
+    hf_client: Any = None,
 ) -> FastAPI:
     cfg = settings or Settings()
 
@@ -59,6 +64,10 @@ def create_app(
         app.state.registry = registry
         app.state.media_store = media_store
         app.state.orchestrator = orchestrator
+        app.state.hf_client = hf_client or HttpHFClient(token=cfg.hf_token)
+        app.state.template_store = TemplateStore(
+            cfg.repo_root / "models" / "templates", cfg.data_dir / "templates"
+        )
 
         if start_background:
             await orchestrator.start_background_tasks()
@@ -91,6 +100,7 @@ def create_app(
     )
 
     app.include_router(models.router)
+    app.include_router(model_tools.router)
     app.include_router(runtime.router)
     app.include_router(conversations.router)
     app.include_router(media.router)

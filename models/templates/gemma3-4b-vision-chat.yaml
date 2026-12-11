@@ -1,0 +1,33 @@
+template:
+  id: gemma3-4b-vision-chat
+  name: "Gemma 3 4B vision chat (GGUF, starter)"
+  description: "Small, fast chat model with image input via llama.cpp. Fits a T4, so it is the cheapest way to try Lumen Bench. Swap the repo for any GGUF chat model."
+model:
+  id: gemma3-4b-chat
+  name: "Gemma 3 4B (vision)"
+  description: "Gemma 3 4B instruct, Q4_K_M, with vision projector."
+  adapter: llama_server
+  modality: multimodal_chat
+  gpu: T4
+  fallback_gpus: []
+  quantization: Q4_K_M
+  estimated_vram_gb: 5.0
+  estimated_disk_gb: 3.4
+  source:
+    repo_id: "ggml-org/gemma-3-4b-it-GGUF"
+    revision: "main"
+    allow_patterns: ["*Q4_K_M*.gguf", "mmproj-model-f16.gguf"]
+    entry_model_glob: "*Q4_K_M*.gguf"
+    mmproj_glob: "*mmproj*.gguf"
+  runtime_args:
+    ctx_size: 16384
+    n_gpu_layers: 99
+    flash_attn: "on"
+    threads: 8
+  defaults:
+    temperature: 0.7
+    top_p: 0.9
+    top_k: 40
+    repeat_penalty: 1.05
+    max_tokens: 4096
+    system_prompt: "You are a helpful assistant."

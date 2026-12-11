@@ -1,0 +1,55 @@
+template:
+  id: wan22-i2v-a14b
+  name: "Wan 2.2 Image to Video (A14B, GGUF)"
+  description: "Animate a start image into a ~5 s clip on an L4: Wan 2.2 I2V with GGUF Q5_K_M experts, CPU offload and a Lightning 4-step mode (on by default). Add your own LoRAs."
+model:
+  id: wan22-i2v-a14b
+  name: "Wan 2.2 I2V A14B"
+  description: "Wan 2.2 image-to-video, GGUF Q5_K_M experts, Lightning 4-step."
+  adapter: wan_i2v
+  modality: image_to_video
+  gpu: L4
+  fallback_gpus: []
+  quantization: gguf-q5_k_m
+  estimated_vram_gb: 20.0
+  estimated_disk_gb: 36.0
+  source:
+    repo_id: "Wan-AI/Wan2.2-I2V-A14B-Diffusers"
+    revision: "main"
+    allow_patterns: ["model_index.json", "scheduler/*", "text_encoder/*", "tokenizer/*", "vae/*", "transformer/config.json", "transformer_2/config.json"]
+    components:
+      - id: gguf
+        repo_id: "QuantStack/Wan2.2-I2V-A14B-GGUF"
+        revision: "main"
+        allow_patterns: ["HighNoise/Wan2.2-I2V-A14B-HighNoise-Q5_K_M.gguf", "LowNoise/Wan2.2-I2V-A14B-LowNoise-Q5_K_M.gguf"]
+    loras:
+      - id: lightning-high
+        label: "Lightning 4-step (fast)"
+        repo_id: "lightx2v/Wan2.2-Distill-Loras"
+        weight_name: "wan2.2_i2v_A14b_high_noise_lora_rank64_lightx2v_4step_1022.safetensors"
+        scale: 1.0
+        toggle_param: lightning
+        target: transformer
+        preset: {num_inference_steps: 4, guidance_scale: 1.0, guidance_scale_2: 1.0}
+        preset_off: {num_inference_steps: 40, guidance_scale: 3.5, guidance_scale_2: 3.5}
+      - id: lightning-low
+        repo_id: "lightx2v/Wan2.2-Distill-Loras"
+        weight_name: "wan2.2_i2v_A14b_low_noise_lora_rank64_lightx2v_4step_1022.safetensors"
+        scale: 1.0
+        toggle_param: lightning
+        target: transformer_2
+  runtime_args:
+    torch_dtype: "bfloat16"
+    enable_cpu_offload: true
+    enable_vae_tiling: false
+  defaults:
+    lightning: true
+    num_inference_steps: 4
+    guidance_scale: 1.0
+    guidance_scale_2: 1.0
+    num_frames: 81
+    fps: 16
+    max_area: 399360
+    lora_scale: 1.0
+    negative_prompt: "blurry, low quality, static, still frame, distorted, deformed, extra limbs, watermark, text, subtitles"
+    seed: -1

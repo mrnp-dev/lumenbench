@@ -88,6 +88,21 @@ async def update_model(
     return _to_out(request, model, (await _all_user_defaults(request)).get(model.id))
 
 
+@router.put("/{model_id}", response_model=ModelOut)
+async def replace_model(model_id: str, req: ModelCreateRequest, request: Request) -> ModelOut:
+    """Full edit of a model (form save). The id can't change; duplicate the model instead."""
+    registry = request.app.state.registry
+    if model_id in request.app.state.orchestrator.active_model_ids():
+        raise HTTPException(status_code=409, detail="Stop or switch away from this model before editing it.")
+    try:
+        model = registry.replace_model(model_id, req)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except RegistryValidationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return _to_out(request, model, (await _all_user_defaults(request)).get(model.id))
+
+
 @router.delete("/{model_id}")
 async def delete_model(model_id: str, request: Request) -> dict[str, bool]:
     registry = request.app.state.registry

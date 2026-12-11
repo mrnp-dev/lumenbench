@@ -135,6 +135,28 @@ class ModelRegistry:
             raise KeyError(f"Unknown model_id: '{model_id}'")
         return model
 
+    def _build_model(self, req: ModelCreateRequest) -> ModelConfig:
+        gpu = validate_gpu_policy(req.gpu, self._data.policy)
+        fallback_gpus = [validate_gpu_policy(fg, self._data.policy) for fg in req.fallback_gpus]
+        caps = req.capabilities or default_capabilities_for_adapter(req.adapter, req.modality)
+        data = req.model_dump(exclude={"capabilities"})
+        data.update(gpu=gpu, fallback_gpus=fallback_gpus, capabilities=caps.model_dump())
+        return ModelConfig.model_validate(data)
+
+    def replace_model(self, model_id: str, req: ModelCreateRequest) -> ModelConfig:
+        """Full edit of an existing model (the id stays the same)."""
+        if req.id != model_id:
+            raise RegistryValidationError("Changing a model's id isn't supported; duplicate it instead.")
+        updated = self._data.model_copy(deep=True)
+        idx = next((i for i, m in enumerate(updated.models) if m.id == model_id), None)
+        if idx is None:
+            raise KeyError(f"Unknown model_id: '{model_id}'")
+        model = self._build_model(req)
+        updated.models[idx] = model
+        self._save(updated)
+        self._data = updated
+        return model
+
     def add_model(self, req: ModelCreateRequest) -> ModelConfig:
         if self.get_model(req.id) is not None:
             raise RegistryValidationError(f"Model id '{req.id}' already exists.")
