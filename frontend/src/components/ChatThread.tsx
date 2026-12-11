@@ -363,8 +363,8 @@ export function ChatThread({
               Add your first model
             </h1>
             <p className="mt-2 max-w-md text-sm text-zinc-500 dark:text-zinc-400">
-              Lumen Bench doesn&apos;t ship with any models. Pick one from Hugging Face and it runs on your own Google
-              Colab GPU; nothing is billed until you send a message or boot it.
+              Lumen Bench doesn&apos;t ship with any models. Pick one from Hugging Face or a template and it runs on
+              your own Google Colab GPU; nothing is billed until you send a message or boot it.
             </p>
             {onAddModel && (
               <button
@@ -378,10 +378,6 @@ export function ChatThread({
             <ul className="mt-6 max-w-md space-y-1.5 text-left text-xs text-zinc-500 dark:text-zinc-400">
               <li>
                 <span className="font-medium text-zinc-700 dark:text-zinc-300">In the app:</span> use Add a model above.
-              </li>
-              <li>
-                <span className="font-medium text-zinc-700 dark:text-zinc-300">With your AI agent:</span> connect the
-                Lumen Bench MCP server and ask it to add a model.
               </li>
               <li>
                 <span className="font-medium text-zinc-700 dark:text-zinc-300">By hand:</span> edit{" "}
