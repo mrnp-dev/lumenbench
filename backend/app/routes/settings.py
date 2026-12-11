@@ -27,6 +27,7 @@ async def _build_settings_out(request: Request) -> SettingsOut:
         max_concurrent_vms=int(stored.get("max_concurrent_vms", 3)),
         vm_mode=stored.get("vm_mode", "shared_vm"),
         allow_gpu_fallback=bool(stored.get("allow_gpu_fallback", True)),
+        agent_gpu_control=bool(stored.get("agent_gpu_control", False)),
         hf_token_configured=bool(settings.hf_token),
     )
 

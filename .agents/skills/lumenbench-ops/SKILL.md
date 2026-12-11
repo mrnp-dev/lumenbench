@@ -95,3 +95,12 @@ description: >-
 - Offline (no compute units): `lumenbench test`, `cd frontend && npm run build`.
 - Read-only live inspection: `lumenbench status` or `colab sessions`.
 - Stop all VMs only when the user asks: UI **Stop All** or `lumenbench stop`.
+
+## 8. MCP server (agent-driven setup)
+- `backend/app/mcp_server.py` is a stdio MCP server built on the SDK's `MCPServer`; it is a thin client of the
+  running gateway (`LUMENBENCH_URL`, default `http://127.0.0.1:8100`) and adds no policy of its own.
+- `start_gpu` / `stop_gpu` check the `agent_gpu_control` setting (off by default) on every call; the other
+  tools never touch Colab. `add_model` / `update_model` / `add_from_template` validate first and default to
+  `dry_run=true`; `delete_model` needs `confirm=true`.
+- Test with `mcp.Client(build_server(Gateway(..., transport=httpx.ASGITransport(app=app))))` (see
+  `backend/tests/test_mcp_server.py`); never start a real GPU from tests.

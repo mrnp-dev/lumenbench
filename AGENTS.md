@@ -33,3 +33,10 @@
   `app.proc_utils.terminate_process_group`, so proxy children never leak.
 
 See `.agents/skills/lumenbench-ops/SKILL.md` for the operations runbook.
+
+## Helping a user set up models
+- Prefer the Lumen Bench MCP server (`docs/MCP.md`; `lumenbench mcp-config` prints the setup). Without
+  it, use the gateway API (`/api/adapters`, `/api/hf/inspect`, `/api/models/validate`, `/api/models`) or
+  edit `data/registry.yaml` (`docs/ADDING_MODELS.md`).
+- Validate first and show the user the final config before saving. Only boot or stop GPUs if the user
+  asked for it; it spends compute units.

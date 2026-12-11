@@ -239,6 +239,7 @@ export interface AppSettings {
   max_concurrent_vms: number;
   vm_mode: VMMode;
   allow_gpu_fallback: boolean;
+  agent_gpu_control: boolean;
   hf_token_configured: boolean;
 }
 

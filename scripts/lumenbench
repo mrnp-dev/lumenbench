@@ -22,6 +22,7 @@ Usage:
                                     (any restart interrupts in-flight loads/generations)
   lumenbench status             Show local runtime status, Colab sessions & CU balance
   lumenbench stop               Stop active runtime & all Colab sessions (0 CU/hr)
+  lumenbench mcp-config         Print ready-to-paste MCP setup for Claude Code, Codex, Antigravity
   lumenbench test               Run offline lint, pytest suite, and TypeScript check
   lumenbench help               Show this help message
 EOF
@@ -104,6 +105,35 @@ cmd_start() {
   wait "$back_pid" "$front_pid"
 }
 
+cmd_mcp_config() {
+  local backend="$ROOT_DIR/backend"
+  cat <<MCPEOF
+Lumen Bench MCP server: lets your AI agent add and edit models (start Lumen Bench first).
+Details: docs/MCP.md
+
+--- Claude Code (run once) ---
+claude mcp add lumenbench -- uv --directory "$backend" run python -m app.mcp_server
+
+--- Codex (add to ~/.codex/config.toml) ---
+[mcp_servers.lumenbench]
+command = "uv"
+args = ["--directory", "$backend", "run", "python", "-m", "app.mcp_server"]
+
+--- Antigravity (mcp_config.json) and other JSON-configured clients ---
+{
+  "mcpServers": {
+    "lumenbench": {
+      "command": "uv",
+      "args": ["--directory", "$backend", "run", "python", "-m", "app.mcp_server"]
+    }
+  }
+}
+
+Optional: set LUMENBENCH_URL if the gateway isn't on http://127.0.0.1:8100.
+On NTFS/fuse mounts add UV_LINK_MODE=copy to the server's environment.
+MCPEOF
+}
+
 cmd_status() {
   echo "=== Local Gateway (http://127.0.0.1:8100) ==="
   if python3 - <<'PY'
@@ -174,6 +204,9 @@ case "$SUBCMD" in
     ;;
   stop)
     cmd_stop
+    ;;
+  mcp-config)
+    cmd_mcp_config
     ;;
   test)
     cmd_test

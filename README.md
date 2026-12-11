@@ -11,7 +11,7 @@ supported model from Hugging Face); Lumen Bench handles provisioning, caching, t
 ## Highlights
 
 - **Bring your own models.** Ships empty. Add models in the app (from a Hugging Face repo or a
-  template) or in `data/registry.yaml`. Supported families: Qwen-Image-Edit-style diffusers pipelines (image
+  template), with your AI agent (MCP), or in `data/registry.yaml`. Supported families: Qwen-Image-Edit-style diffusers pipelines (image
   edit), Wan 2.2 image-to-video, and GGUF chat models via `llama.cpp` (including image/video input).
 - **Pay only while it runs.** Opening the app costs nothing. A GPU boots on your first message (or
   **Boot GPU**) and an idle watchdog stops it after 15 minutes (configurable).
@@ -56,12 +56,15 @@ Then add your first model from the start screen.
 | `lumenbench dev` | Same, but the gateway auto-restarts on backend code changes (interrupts in-flight work) |
 | `lumenbench status` | Show runtime state, Colab sessions and compute-unit balance |
 | `lumenbench stop` | Stop the runtime and all Lumen Bench Colab VMs |
+| `lumenbench mcp-config` | Print MCP setup for Claude Code, Codex and Antigravity |
 | `lumenbench test` | Offline lint, tests and type check (uses no compute units) |
 
 ## Adding models
 
 - **In the app:** *Add a model* on the start screen or in the model menu.
-- **With your AI agent:** an MCP server for Claude Code, Codex and Antigravity is planned.
+- **With your AI agent:** connect the Lumen Bench MCP server (Claude Code, Codex, Antigravity, or any
+  MCP client) and ask it to add a model. Run `lumenbench mcp-config` for ready-to-paste setup; see
+  `docs/MCP.md`.
 - **By hand:** edit `data/registry.yaml`; see `docs/ADDING_MODELS.md`.
 
 Your models, chats, generated media and settings live in `data/` (gitignored), so updating Lumen

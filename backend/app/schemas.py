@@ -439,6 +439,8 @@ class SettingsOut(BaseModel):
     max_concurrent_vms: int = 3
     vm_mode: VMMode = "shared_vm"
     allow_gpu_fallback: bool = True
+    # Lets MCP-connected AI agents boot/stop Colab GPUs (which spend compute units). Off by default.
+    agent_gpu_control: bool = False
     hf_token_configured: bool = False
 
 
@@ -450,3 +452,4 @@ class SettingsPatch(BaseModel):
     max_concurrent_vms: int | None = Field(default=None, ge=1, le=5)
     vm_mode: VMMode | None = None
     allow_gpu_fallback: bool | None = None
+    agent_gpu_control: bool | None = None

@@ -17,6 +17,7 @@ export function SettingsModal({ open, settings, models, onClose, onSave }: Setti
   const [cuThreshold, setCuThreshold] = useState<string>("");
   const [preferDrive, setPreferDrive] = useState(true);
   const [allowGpuFallback, setAllowGpuFallback] = useState(true);
+  const [agentGpuControl, setAgentGpuControl] = useState(false);
   const [defaultModel, setDefaultModel] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -28,6 +29,7 @@ export function SettingsModal({ open, settings, models, onClose, onSave }: Setti
       setCuThreshold(settings.cu_alert_threshold !== null ? String(settings.cu_alert_threshold) : "");
       setPreferDrive(settings.prefer_drive_cache);
       setAllowGpuFallback(settings.allow_gpu_fallback ?? true);
+      setAgentGpuControl(settings.agent_gpu_control ?? false);
       setDefaultModel(settings.default_model_id ?? models[0]?.id ?? "");
     }
   }, [settings, models]);
@@ -45,6 +47,7 @@ export function SettingsModal({ open, settings, models, onClose, onSave }: Setti
         cu_alert_threshold: cuThreshold.trim() ? Number(cuThreshold) : null,
         prefer_drive_cache: preferDrive,
         allow_gpu_fallback: allowGpuFallback,
+        agent_gpu_control: agentGpuControl,
         default_model_id: defaultModel || null,
       });
       onClose();
@@ -171,6 +174,22 @@ export function SettingsModal({ open, settings, models, onClose, onSave }: Setti
               className="h-4 w-4 rounded border-zinc-300 accent-zinc-900 dark:border-zinc-700 dark:accent-white"
             />
             Automatically fall back to T4 when L4 is unavailable (HTTP 503)
+          </label>
+
+          <label className="flex items-start gap-2.5 text-xs text-zinc-700 dark:text-zinc-300">
+            <input
+              type="checkbox"
+              checked={agentGpuControl}
+              onChange={(e) => setAgentGpuControl(e.target.checked)}
+              className="mt-0.5 h-4 w-4 rounded border-zinc-300 accent-zinc-900 dark:border-zinc-700 dark:accent-white"
+            />
+            <span>
+              Allow AI agents (MCP) to start and stop GPUs
+              <span className="mt-0.5 block text-[11px] text-zinc-400 dark:text-zinc-500">
+                Off by default. Booting a GPU spends Colab compute units. Agents can always add and edit models
+                without it.
+              </span>
+            </span>
           </label>
 
           <div className="rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-500 dark:border-zinc-700 dark:bg-chatdark-bg dark:text-zinc-400">

@@ -380,6 +380,10 @@ export function ChatThread({
                 <span className="font-medium text-zinc-700 dark:text-zinc-300">In the app:</span> use Add a model above.
               </li>
               <li>
+                <span className="font-medium text-zinc-700 dark:text-zinc-300">With your AI agent:</span> connect the
+                Lumen Bench MCP server (run <code>lumenbench mcp-config</code>) and ask it to add a model.
+              </li>
+              <li>
                 <span className="font-medium text-zinc-700 dark:text-zinc-300">By hand:</span> edit{" "}
                 <code>data/registry.yaml</code> (see <code>docs/ADDING_MODELS.md</code>).
               </li>
