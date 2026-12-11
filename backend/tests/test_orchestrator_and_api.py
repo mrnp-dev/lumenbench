@@ -1758,12 +1758,12 @@ async def test_shutdown_mid_generation_keeps_the_job_for_the_next_start(tmp_path
 
 
 async def test_other_apps_colab_vms_are_never_adopted_or_stopped(tmp_path: Path) -> None:
-    """Lumen Bench only touches its own `lumenbench-*` VMs, e.g. not another tool's `colab-inf-*`."""
+    """Lumen Bench only touches its own `lumenbench-*` VMs, never another tool's VMs."""
     from app.runtime_orchestrator import session_name_for
 
     assert session_name_for("default", "L4") == "lumenbench-default-l4"
     make_gateway, fake_colab, _ = _restart_env(tmp_path)
-    fake_colab.active_sessions.update({"colab-inf-default-l4": "L4", "colab-inf-ab12cd34-t4": "T4"})
+    fake_colab.active_sessions.update({"othertool-default-l4": "L4", "othertool-ab12cd34-t4": "T4"})
     gw = make_gateway()
     async with gw.router.lifespan_context(gw):
         orch = gw.state.orchestrator
@@ -1771,4 +1771,4 @@ async def test_other_apps_colab_vms_are_never_adopted_or_stopped(tmp_path: Path)
         assert orch.get_session("default").session_name is None
         await orch.stop_all()
         assert fake_colab.stop_calls == []  # Stop All leaves other apps' VMs alone
-        assert set(fake_colab.active_sessions) == {"colab-inf-default-l4", "colab-inf-ab12cd34-t4"}
+        assert set(fake_colab.active_sessions) == {"othertool-default-l4", "othertool-ab12cd34-t4"}
