@@ -1,9 +1,11 @@
 import { CheckCircle2, FileCode2, Loader2, Plus, Search, Sparkles, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
+import { defaultTaskForModality, tasksByDomain, useCategories } from "../lib/categories";
 import type {
   AdapterCatalog,
   AdapterSpec,
+  CategoryCatalog,
   FieldSpec,
   InspectResult,
   ModelConfig,
@@ -78,6 +80,8 @@ function blankConfig(spec: AdapterSpec, policy: RegistryPolicy | null): Config {
     description: "",
     adapter: spec.id,
     modality: spec.modalities[0],
+    task: defaultTaskForModality(spec.modalities[0]),
+    tags: [],
     gpu: allowed.includes(spec.default_gpu) ? spec.default_gpu : allowed[0],
     fallback_gpus: [],
     source: { repo_id: "", revision: "main", ...(spec.supports_loras ? { loras: [] } : {}) },
@@ -225,6 +229,91 @@ function Section({ title, children, hint }: { title: string; children: React.Rea
   );
 }
 
+function CategoryField({
+  catalog,
+  value,
+  adapter,
+  editing,
+  onPick,
+}: {
+  catalog: CategoryCatalog | null;
+  value: string;
+  adapter: string;
+  editing: boolean;
+  onPick: (taskId: string) => void;
+}) {
+  const known = catalog?.tasks.some((t) => t.id === value) ?? false;
+  return (
+    <label className="block sm:col-span-2">
+      <span className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">Category</span>
+      <select className={inputCls} value={value} onChange={(e) => onPick(e.target.value)} disabled={!catalog}>
+        {value && !known && <option value={value}>{value}</option>}
+        {catalog &&
+          tasksByDomain(catalog).map((d) => (
+            <optgroup key={d.id} label={d.label}>
+              {d.tasks.map((t) => {
+                const wrongType = editing && t.runner !== null && t.runner.adapter !== adapter;
+                const disabled = t.runner === null || wrongType;
+                return (
+                  <option key={t.id} value={t.id} disabled={disabled && t.id !== value}>
+                    {t.label}
+                    {t.runner === null ? " (no runner yet)" : wrongType ? " (different model type)" : ""}
+                  </option>
+                );
+              })}
+            </optgroup>
+          ))}
+      </select>
+      <span className="mt-1 block text-[11px] text-zinc-400 dark:text-zinc-500">
+        Same categories as Hugging Face. Greyed-out ones have no runner in Lumen Bench yet; put those in Tags instead.
+        {!editing && " Picking a category switches the model type to the one that runs it."}
+      </span>
+    </label>
+  );
+}
+
+function TagsField({ value, onChange }: { value: string[]; onChange: (tags: string[]) => void }) {
+  const [draft, setDraft] = useState("");
+  const commit = () => {
+    const tag = draft.trim().toLowerCase().replace(/\s+/g, "-");
+    setDraft("");
+    if (tag && !value.includes(tag) && value.length < 20) onChange([...value, tag]);
+  };
+  return (
+    <label className="block sm:col-span-2">
+      <span className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">Tags</span>
+      <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2 py-1.5 dark:border-zinc-700 dark:bg-chatdark-bg">
+        {value.map((t) => (
+          <span key={t} className="inline-flex items-center gap-1 rounded-full bg-zinc-100 px-2 py-0.5 text-xs text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200">
+            {t}
+            <button type="button" aria-label={`Remove tag ${t}`} onClick={() => onChange(value.filter((x) => x !== t))} className="text-zinc-400 hover:text-rose-500">
+              <X className="h-3 w-3" />
+            </button>
+          </span>
+        ))}
+        <input
+          className="min-w-[8rem] flex-1 bg-transparent text-sm text-zinc-900 outline-none placeholder:text-zinc-400 dark:text-zinc-100"
+          value={draft}
+          placeholder={value.length ? "Add another…" : "vision, gguf, 4-bit… press Enter"}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === ",") {
+              e.preventDefault();
+              commit();
+            } else if (e.key === "Backspace" && !draft && value.length) {
+              onChange(value.slice(0, -1));
+            }
+          }}
+        />
+      </div>
+      <span className="mt-1 block text-[11px] text-zinc-400 dark:text-zinc-500">
+        Free-form labels to find models later, e.g. vision, uncensored, 4-bit. Lowercase; spaces become dashes.
+      </span>
+    </label>
+  );
+}
+
 function ListEditor({
   title,
   hint,
@@ -301,6 +390,7 @@ export function ModelEditor({ open, mode, initial, policy, onClose, onSaved }: M
   const [tplForm, setTplForm] = useState<{ id: string; name: string; description: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  const categories = useCategories();
   const gpus = policy?.allowed_gpus ?? ["L4", "T4"];
   const editing = mode === "edit";
 
@@ -335,6 +425,28 @@ export function ModelEditor({ open, mode, initial, policy, onClose, onSaved }: M
   const update = (path: string[], value: unknown) => {
     setConfig((c) => setAt(c, path, value));
     setValidation(null);
+  };
+
+  /** Choosing a category that a different model type runs switches the type (new models only). */
+  const pickCategory = (taskId: string) => {
+    const runner = categories?.tasks.find((t) => t.id === taskId)?.runner;
+    setValidation(null);
+    if (!runner || !catalog) return;
+    const target = catalog.adapters[runner.adapter];
+    if (!target) return;
+    if (runner.adapter === config.adapter) {
+      setConfig((c) => ({ ...c, task: taskId, modality: runner.modality }));
+    } else if (!editing) {
+      setConfig((c) => ({
+        ...blankConfig(target, policy),
+        id: c.id,
+        name: c.name,
+        description: c.description,
+        tags: c.tags ?? [],
+        task: taskId,
+        modality: runner.modality,
+      }));
+    }
   };
 
   const currentConfig = (): Config | null => {
@@ -461,6 +573,23 @@ export function ModelEditor({ open, mode, initial, policy, onClose, onSaved }: M
                   </form>
                   {inspect && (
                     <div className="mt-3 rounded-lg bg-zinc-50 p-3 text-xs text-zinc-700 dark:bg-chatdark-sidebar dark:text-zinc-300">
+                      {inspect.hf_task && (
+                        <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+                          <span className="rounded-full bg-zinc-200 px-2 py-0.5 text-[11px] font-medium text-zinc-700 dark:bg-zinc-700 dark:text-zinc-100">
+                            {inspect.hf_task_label}
+                          </span>
+                          {inspect.hf_domain_label && <span className="text-[11px] text-zinc-500">{inspect.hf_domain_label}</span>}
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                              inspect.runnable
+                                ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-200"
+                                : "bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200"
+                            }`}
+                          >
+                            {inspect.runnable ? "Lumen Bench can run this category" : "No runner for this category yet"}
+                          </span>
+                        </div>
+                      )}
                       <div className="font-medium">
                         {inspect.repo_id}:{" "}
                         {inspect.kind === "model"
@@ -589,16 +718,33 @@ export function ModelEditor({ open, mode, initial, policy, onClose, onSaved }: M
               ) : (
                 <>
                   <Section title="Basics">
-                    {catalog.common_fields.map((f) => (
-                      <FieldInput
-                        key={f.key}
-                        spec={f}
-                        value={config[f.key]}
-                        gpus={gpus}
-                        disabled={editing && f.key === "id"}
-                        onChange={(v) => update([f.key], v)}
-                      />
-                    ))}
+                    {catalog.common_fields.map((f) =>
+                      f.type === "task" ? (
+                        <CategoryField
+                          key={f.key}
+                          catalog={categories}
+                          value={String(config.task ?? defaultTaskForModality(config.modality as ModelConfig["modality"]))}
+                          adapter={String(config.adapter ?? "")}
+                          editing={editing}
+                          onPick={pickCategory}
+                        />
+                      ) : f.type === "tags" ? (
+                        <TagsField
+                          key={f.key}
+                          value={Array.isArray(config.tags) ? (config.tags as string[]) : []}
+                          onChange={(tags) => update(["tags"], tags)}
+                        />
+                      ) : (
+                        <FieldInput
+                          key={f.key}
+                          spec={f}
+                          value={config[f.key]}
+                          gpus={gpus}
+                          disabled={editing && f.key === "id"}
+                          onChange={(v) => update([f.key], v)}
+                        />
+                      ),
+                    )}
                     <label className="block">
                       <span className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">Model type</span>
                       <select
@@ -607,7 +753,7 @@ export function ModelEditor({ open, mode, initial, policy, onClose, onSaved }: M
                         disabled={editing}
                         onChange={(e) => {
                           const next = catalog.adapters[e.target.value];
-                          if (next) setConfig((c) => ({ ...blankConfig(next, policy), id: c.id, name: c.name, description: c.description }));
+                          if (next) setConfig((c) => ({ ...blankConfig(next, policy), id: c.id, name: c.name, description: c.description, tags: c.tags ?? [] }));
                         }}
                       >
                         {Object.values(catalog.adapters).map((a) => (
@@ -620,7 +766,15 @@ export function ModelEditor({ open, mode, initial, policy, onClose, onSaved }: M
                     {spec && spec.modalities.length > 1 && (
                       <label className="block">
                         <span className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">Mode</span>
-                        <select className={inputCls} value={String(config.modality ?? "")} onChange={(e) => update(["modality"], e.target.value)}>
+                        <select
+                          className={inputCls}
+                          value={String(config.modality ?? "")}
+                          onChange={(e) => {
+                            const modality = e.target.value as ModelConfig["modality"];
+                            setConfig((c) => ({ ...c, modality, task: defaultTaskForModality(modality) }));
+                            setValidation(null);
+                          }}
+                        >
                           {spec.modalities.map((m) => (
                             <option key={m} value={m}>
                               {m === "multimodal_chat" ? "Chat with images" : m === "text_chat" ? "Text chat" : m}

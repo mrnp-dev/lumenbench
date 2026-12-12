@@ -16,6 +16,7 @@ import {
 import { Children, isValidElement, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { prettyTask, taskIdOf, useCategories } from "../lib/categories";
 import type { MediaAsset, Message, ModelConfig } from "../types";
 import { VideoFrameBadge } from "./VideoFrameBadge";
 import { isVideoMime, mediaExt } from "../types";
@@ -91,6 +92,8 @@ interface ChatThreadProps {
   onContinueFromLastFrame?: (video: MediaAsset, prompt: string) => Promise<void>;
   /** Opens the Add model dialog (shown on the first-run screen when there are no models). */
   onAddModel?: () => void;
+  /** Opens the Get started guide (linked from the first-run screen). */
+  onOpenGuide?: () => void;
   /** Upload images/videos for the inline editor; returns input assets (videos become frames). */
   onUploadFiles?: (files: File[], limit?: number) => Promise<MediaAsset[]>;
   models: ModelConfig[];
@@ -297,8 +300,10 @@ export function ChatThread({
   onContinueFromLastFrame,
   onUploadFiles,
   onAddModel,
+  onOpenGuide,
   models,
 }: ChatThreadProps) {
+  const categories = useCategories();
   const [continuingId, setContinuingId] = useState<string | null>(null);
   const promptBefore = (messageId: string) => {
     const idx = messages.findIndex((m) => m.id === messageId);
@@ -366,15 +371,26 @@ export function ChatThread({
               Lumen Bench doesn&apos;t ship with any models. Pick one from Hugging Face or a template and it runs on
               your own Google Colab GPU; nothing is billed until you send a message or boot it.
             </p>
-            {onAddModel && (
-              <button
-                type="button"
-                onClick={onAddModel}
-                className="mt-6 rounded-full bg-zinc-900 px-5 py-2 text-sm font-semibold text-white transition hover:bg-zinc-700 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
-              >
-                Add a model
-              </button>
-            )}
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
+              {onAddModel && (
+                <button
+                  type="button"
+                  onClick={onAddModel}
+                  className="rounded-full bg-zinc-900 px-5 py-2 text-sm font-semibold text-white transition hover:bg-zinc-700 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
+                >
+                  Add a model
+                </button>
+              )}
+              {onOpenGuide && (
+                <button
+                  type="button"
+                  onClick={onOpenGuide}
+                  className="rounded-full border border-zinc-300 px-5 py-2 text-sm font-medium text-zinc-700 transition hover:bg-zinc-100 dark:border-zinc-600 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                >
+                  How it works
+                </button>
+              )}
+            </div>
             <ul className="mt-6 max-w-md space-y-1.5 text-left text-xs text-zinc-500 dark:text-zinc-400">
               <li>
                 <span className="font-medium text-zinc-700 dark:text-zinc-300">In the app:</span> use Add a model above.
@@ -427,6 +443,16 @@ export function ChatThread({
                     <p className="mt-1.5 line-clamp-2 text-xs text-zinc-500 dark:text-zinc-400">
                       {m.description || m.source.repo_id}
                     </p>
+                    <div className="mt-2 flex flex-wrap gap-1 text-[10px] text-zinc-500 dark:text-zinc-400 [&>span]:whitespace-nowrap">
+                      <span className="rounded bg-zinc-100 px-1.5 py-0.5 dark:bg-zinc-800">
+                        {prettyTask(taskIdOf(m), categories)}
+                      </span>
+                      {(m.tags ?? []).slice(0, 3).map((t) => (
+                        <span key={t} className="rounded-full border border-zinc-200 px-1.5 py-0.5 dark:border-zinc-700">
+                          {t}
+                        </span>
+                      ))}
+                    </div>
                   </button>
                 );
               })}

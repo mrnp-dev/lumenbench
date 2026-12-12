@@ -22,7 +22,7 @@ GEMMA_FILES = {"gemma-3-4b-it-Q4_K_M.gguf": 2.49, "gemma-3-4b-it-Q8_0.gguf": 4.1
 EXPECTED_TOOLS = {
     "list_adapters", "get_adapter_schema", "list_models", "get_model", "list_templates", "inspect_hf_repo",
     "validate_model", "get_runtime_status", "add_model", "update_model", "delete_model", "set_model_defaults",
-    "add_from_template", "start_gpu", "stop_gpu",
+    "add_from_template", "start_gpu", "stop_gpu", "list_categories",
 }
 
 
@@ -80,6 +80,9 @@ async def test_agent_can_discover_inspect_and_add_a_model(tmp_path: Path) -> Non
 async def _agent_can_discover_inspect_and_add_a_model(client: Client, app: Any, hf: FakeHF) -> None:
     adapters = await _call(client, "list_adapters")
     assert set(adapters["adapters"]) == {"qwen_image_edit", "wan_i2v", "llama_server"}
+    cats = await _call(client, "list_categories")
+    assert {t["id"] for t in cats["runnable"]} >= {"text-generation", "image-to-video"}
+    assert "automatic-speech-recognition" in cats["not_runnable_yet"]["Audio"]
     schema = await _call(client, "get_adapter_schema", adapter="llama_server")
     assert schema["lora_fields"] == [] and any(f["key"] == "entry_model_glob" for f in schema["adapter"]["source_fields"])
     assert (await client.call_tool("get_adapter_schema", {"adapter": "nope"})).is_error
@@ -98,6 +101,7 @@ async def _agent_can_discover_inspect_and_add_a_model(client: Client, app: Any, 
     assert done["saved"] is True and done["model"]["id"] == suggestion["id"]
     listed = await _call(client, "list_models")
     assert [m["id"] for m in listed] == [suggestion["id"]]
+    assert listed[0]["task"] and "gguf" in listed[0]["tags"]  # category + tags travel through the agent flow
     assert (await _call(client, "get_model", model_id=suggestion["id"]))["source"]["repo_id"] == "ggml-org/gemma-3-4b-it-GGUF"
     assert (await client.call_tool("get_model", {"model_id": "nope"})).is_error
 

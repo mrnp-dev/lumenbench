@@ -8,6 +8,8 @@ model:
   description: "Wan 2.2 image-to-video, GGUF Q5_K_M experts, Lightning 4-step."
   adapter: wan_i2v
   modality: image_to_video
+  task: image-to-video
+  tags: [video, diffusers, gguf]
   gpu: L4
   fallback_gpus: []
   quantization: gguf-q5_k_m

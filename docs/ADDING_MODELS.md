@@ -17,6 +17,12 @@ Then **Validate** (checks repos, files, name patterns, GPU policy and download s
 and **Add model**. Hover a model in the menu to edit, duplicate, export or delete it. A loaded model must be
 switched away from before it can be edited.
 
+## Category and tags
+
+Each model has a `task` (its Hugging Face category, e.g. `text-generation`) and free-form `tags`. *Inspect*
+fills both in from the Hub. In the editor, **Category** switches the model type to the one that runs it
+(categories without a runner are greyed out) and **Tags** are yours to choose. See [CATEGORIES.md](CATEGORIES.md).
+
 ## Model types
 
 | `adapter` | `modality` | Runs |
@@ -35,6 +41,8 @@ models:
     name: "My chat model"
     adapter: llama_server
     modality: multimodal_chat
+    task: image-text-to-text        # Hugging Face category; defaults from modality
+    tags: [chat, vision, gguf]      # free-form, lowercase
     gpu: L4                         # must be in policy.allowed_gpus; A100/H100 are blocked
     fallback_gpus: ["T4"]
     quantization: Q4_K_M

@@ -102,5 +102,8 @@ description: >-
 - `start_gpu` / `stop_gpu` check the `agent_gpu_control` setting (off by default) on every call; the other
   tools never touch Colab. `add_model` / `update_model` / `add_from_template` validate first and default to
   `dry_run=true`; `delete_model` needs `confirm=true`.
+- Models carry a Hugging Face `task` (category) and free-form `tags`; `backend/app/hf_tasks.py` holds the catalog and
+  `RUNNERS` (which categories have a worker adapter). `inspect_hf_repo` reports a repo's category; don't force a
+  repo whose category has no runner into another model type; tell the user it isn't supported yet.
 - Test with `mcp.Client(build_server(Gateway(..., transport=httpx.ASGITransport(app=app))))` (see
   `backend/tests/test_mcp_server.py`); never start a real GPU from tests.

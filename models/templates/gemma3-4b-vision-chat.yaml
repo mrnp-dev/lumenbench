@@ -8,6 +8,8 @@ model:
   description: "Gemma 3 4B instruct, Q4_K_M, with vision projector."
   adapter: llama_server
   modality: multimodal_chat
+  task: image-text-to-text
+  tags: [chat, vision, gguf]
   gpu: T4
   fallback_gpus: []
   quantization: Q4_K_M

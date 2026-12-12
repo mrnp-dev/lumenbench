@@ -17,6 +17,15 @@ import httpx
 from pydantic import ValidationError
 
 from app.adapter_schemas import ADAPTERS
+from app.hf_tasks import (
+    DOMAIN_LABELS,
+    RUNNERS,
+    TASKS,
+    default_task_for_modality,
+    domain_of,
+    suggest_tags,
+    task_label,
+)
 from app.model_registry import ModelRegistry, RegistryValidationError, validate_gpu_policy
 from app.schemas import ModelCreateRequest
 
@@ -34,6 +43,7 @@ class RepoInfo:
     private: bool = False
     files: dict[str, int] = field(default_factory=dict)  # path -> bytes
     pipeline_tag: str | None = None
+    library: str | None = None
     tags: list[str] = field(default_factory=list)
     error: str | None = None
 
@@ -64,6 +74,7 @@ class HttpHFClient:
                 gated=bool(m.get("gated")),
                 private=bool(m.get("private")),
                 pipeline_tag=m.get("pipeline_tag"),
+                library=m.get("library_name"),
                 tags=list(m.get("tags") or []),
             )
             url: str | None = f"{HF}/api/models/{repo_id}/tree/{revision}?recursive=true"
@@ -118,6 +129,56 @@ def _slug(repo_id: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", base).strip("-")[:48] or "my-model"
 
 
+# ── Categories ───────────────────────────────────────────────────────────────
+
+
+def _category_info(info: RepoInfo) -> dict[str, Any]:
+    """What Hugging Face says this repo is, and whether Lumen Bench has a runner for it."""
+    task = info.pipeline_tag
+    out: dict[str, Any] = {"library": info.library, "hf_tags": info.tags[:30]}
+    if task:
+        out.update(
+            hf_task=task,
+            hf_task_label=task_label(task),
+            hf_domain=domain_of(task),
+            hf_domain_label=DOMAIN_LABELS.get(domain_of(task) or "", None),
+            runnable=task in RUNNERS,
+        )
+    return out
+
+
+def _pick_task(info: RepoInfo, modality: str) -> str | None:
+    """The Hub's category when this runner handles it, otherwise the runner's default."""
+    run = RUNNERS.get(info.pipeline_tag or "")
+    if run and run[1] == modality:
+        return info.pipeline_tag
+    return default_task_for_modality(modality)
+
+
+def _tags_for(info: RepoInfo, task: str | None, *extra: str) -> list[str]:
+    return suggest_tags(info.tags, info.library, task, list(extra))
+
+
+def _runnable_labels() -> str:
+    return ", ".join(task_label(t) for t in RUNNERS)
+
+
+def _category_note(info: RepoInfo, reason: str) -> str:
+    """Explain an unsupported repo in terms of its Hub category."""
+    task = info.pipeline_tag
+    if task in RUNNERS:
+        return f"Hugging Face lists this as {task_label(task)}, which Lumen Bench runs, but {reason}"
+    if task:
+        dom = DOMAIN_LABELS.get(domain_of(task) or "", "")
+        where = f" ({dom})" if dom else ""
+        known = "" if task in TASKS else " (a category newer than this Lumen Bench release)"
+        return (
+            f"Hugging Face lists this as {task_label(task)}{where}{known}. Lumen Bench has no runner for that "
+            f"category yet; it can run: {_runnable_labels()}."
+        )
+    return f"{reason[0].upper()}{reason[1:]}"
+
+
 # ── Suggest a config from a repo ─────────────────────────────────────────────
 
 
@@ -130,6 +191,7 @@ async def inspect_repo(client: HFClient, repo_id: str, revision: str = "main") -
         return result
     if info.gated:
         result["notes"].append("This repo is gated: accept its terms on Hugging Face and set HF_TOKEN in .env.")
+    result.update(_category_info(info))
     files = info.files
     total = sum(files.values())
     result["total_gb"] = _gb(total)
@@ -150,6 +212,8 @@ async def inspect_repo(client: HFClient, repo_id: str, revision: str = "main") -
             result.update(kind="model", suggestion={
                 "id": _slug(repo_id), "name": repo_id.split("/")[-1], "adapter": "qwen_image_edit",
                 "modality": "image_edit", "gpu": "L4", "fallback_gpus": ["T4"],
+                "task": _pick_task(info, "image_edit"),
+                "tags": _tags_for(info, _pick_task(info, "image_edit"), "image-editing"),
                 "quantization": "nf4" if q else None,
                 "estimated_disk_gb": _gb(total), "estimated_vram_gb": round(min(_gb(total) * 1.1, 22.0), 1),
                 "source": {"repo_id": repo_id, "revision": revision, "loras": []},
@@ -168,6 +232,8 @@ async def inspect_repo(client: HFClient, repo_id: str, revision: str = "main") -
             result.update(kind="model", suggestion={
                 "id": _slug(repo_id), "name": repo_id.split("/")[-1], "adapter": "wan_i2v",
                 "modality": "image_to_video", "gpu": "L4", "fallback_gpus": [],
+                "task": _pick_task(info, "image_to_video"),
+                "tags": _tags_for(info, _pick_task(info, "image_to_video"), "video"),
                 "estimated_disk_gb": _gb(sum(_match_paths(files, keep).values())),
                 "source": {"repo_id": repo_id, "revision": revision, "allow_patterns": keep, "loras": [],
                            "components": []},
@@ -176,7 +242,8 @@ async def inspect_repo(client: HFClient, repo_id: str, revision: str = "main") -
             })
             return result
         result.update(kind="unsupported", notes=result["notes"] + [
-            f"Diffusers pipeline `{pipeline or 'unknown'}` has no Lumen Bench adapter yet."
+            f"Diffusers pipeline `{pipeline or 'unknown'}` has no Lumen Bench adapter yet.",
+            _category_note(info, f"its pipeline `{pipeline or 'unknown'}` has no adapter yet."),
         ])
         return result
 
@@ -203,6 +270,8 @@ async def inspect_repo(client: HFClient, repo_id: str, revision: str = "main") -
         result.update(kind="model", quantizations=sorted(quants), suggestion={
             "id": _slug(repo_id), "name": repo_id.split("/")[-1], "adapter": "llama_server",
             "modality": "multimodal_chat" if mmproj else "text_chat", "gpu": "L4", "fallback_gpus": ["T4"],
+            "task": _pick_task(info, "multimodal_chat" if mmproj else "text_chat"),
+            "tags": _tags_for(info, _pick_task(info, "multimodal_chat" if mmproj else "text_chat"), "gguf", *(["vision"] if mmproj else [])),
             "quantization": chosen, "estimated_disk_gb": _gb(size),
             "estimated_vram_gb": round(_gb(size) * 1.15 + 1.0, 1),
             "source": {"repo_id": repo_id, "revision": revision, "allow_patterns": allow,
@@ -215,14 +284,23 @@ async def inspect_repo(client: HFClient, repo_id: str, revision: str = "main") -
         return result
 
     safetensors = sorted(p for p in files if p.endswith(".safetensors"))
-    if safetensors and (any("lora" in t.lower() for t in info.tags) or total < 3e9):
+    # A small .safetensors repo is only assumed to be a LoRA when the Hub says so, or when it has no
+    # category of its own that we'd otherwise explain (a 150 MB speech model is not a LoRA).
+    looks_small = total < 3e9 and (info.pipeline_tag is None or info.pipeline_tag in RUNNERS)
+    if safetensors and (any("lora" in t.lower() for t in info.tags) or looks_small):
         result.update(kind="lora", lora_files=safetensors, notes=result["notes"] + [
             "This looks like a LoRA: add it to an existing model's LoRAs (set the file if there are several)."
         ])
         return result
 
+    note = _category_note(
+        info,
+        "this repo has no GGUF files or model_index.json (diffusers), so Lumen Bench can't run it directly."
+        + (" Look for a '-GGUF' conversion of it." if info.pipeline_tag in RUNNERS else ""),
+    )
     result.update(kind="unsupported", notes=result["notes"] + [
-        "No model_index.json (diffusers) or GGUF files found; Lumen Bench can't run this repo directly."
+        "No model_index.json (diffusers) or GGUF files found; Lumen Bench can't run this repo directly.",
+        *([note] if info.pipeline_tag else []),
     ])
     return result
 
@@ -253,6 +331,18 @@ async def validate_config(
         errors.append(f"Unknown adapter '{req.adapter}'. Known: {', '.join(ADAPTERS)}.")
     elif req.modality not in spec["modalities"]:
         errors.append(f"Adapter {req.adapter} supports {', '.join(spec['modalities'])}, not {req.modality}.")
+    if req.task:
+        if req.task not in TASKS:
+            warnings.append(f"Category '{req.task}' isn't one of Hugging Face's known categories (see /api/categories).")
+        elif req.task not in RUNNERS:
+            warnings.append(
+                f"Lumen Bench has no runner for {task_label(req.task)} models yet; this model will use the "
+                f"{req.adapter} runner, which is built for other tasks. Keep it as a tag instead."
+            )
+        elif RUNNERS[req.task][0] != req.adapter:
+            warnings.append(
+                f"{task_label(req.task)} is normally run with the {RUNNERS[req.task][0]} model type, not {req.adapter}."
+            )
     for g in [req.gpu, *req.fallback_gpus]:
         try:
             validate_gpu_policy(g, registry.policy)

@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 
 from app.adapter_schemas import adapter_catalog
 from app.hf_inspect import inspect_repo, validate_config
+from app.hf_tasks import category_catalog
 from app.model_registry import RegistryValidationError
 from app.schemas import ModelCreateRequest
 from app.templates_store import TemplateError
@@ -54,6 +55,12 @@ class ImportRequest(BaseModel):
 @router.get("/adapters")
 async def list_adapters() -> dict[str, Any]:
     return adapter_catalog()
+
+
+@router.get("/categories")
+async def list_categories() -> dict[str, Any]:
+    """Hugging Face model categories, grouped by domain, with the ones Lumen Bench can run."""
+    return category_catalog()
 
 
 @router.post("/hf/inspect")

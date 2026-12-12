@@ -17,7 +17,8 @@ below is JSON unless noted. This is what the web UI and the MCP server use.
 | POST | `/api/models/import` | `{yaml, id?}` import a model or template file |
 | POST | `/api/models/validate` | `{config, editing_id?, check_remote?}` → `{ok, errors, warnings, files, download_gb}` |
 | GET | `/api/adapters` | Model types and the fields each accepts |
-| POST | `/api/hf/inspect` | `{repo_id}` → suggested config from a Hugging Face repo (no download) |
+| GET | `/api/categories` | Hugging Face categories by domain, and which can run (`runner`) |
+| POST | `/api/hf/inspect` | `{repo_id}` → the repo's Hub category (`hf_task`, `runnable`) and a suggested config with `task`/`tags` (no download) |
 | GET / POST | `/api/templates` | List / save templates (`models/templates` built-ins, `data/templates` yours) |
 | DELETE | `/api/templates/{id}` | Delete one of your templates |
 

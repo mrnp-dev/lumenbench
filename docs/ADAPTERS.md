@@ -25,7 +25,8 @@ settings) of an existing family from the UI or an agent; adding a new *family* m
    - `cancel()`, `vram_usage()`, and optionally `diagnostics()` (lines shown in the log after a load).
    - Run pipelines under `torch.no_grad()` (not `inference_mode`) and honour `lora_controls.adapter_weights`
      if your models use the LoRA toggles/sliders.
-2. **Register it** in `worker/adapters/__init__.py` (`create_adapter`).
+2. **Register it** in `worker/adapters/__init__.py` (`create_adapter`), and map the Hugging Face categories it
+   runs to it in `RUNNERS` in `backend/app/hf_tasks.py` (see [CATEGORIES.md](CATEGORIES.md)).
 3. **Describe it** in `backend/app/adapter_schemas.py` (`ADAPTERS`): label, modalities, source/runtime fields (keys must
    match what the adapter reads from `runtime_args`) and default params.
 4. **Gateway wiring:** if it's a new modality, add it to the `modality` literals in `backend/app/schemas.py`, the

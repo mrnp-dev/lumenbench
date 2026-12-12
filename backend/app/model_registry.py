@@ -171,6 +171,8 @@ class ModelRegistry:
             description=req.description,
             adapter=req.adapter,
             modality=req.modality,
+            task=req.task,
+            tags=req.tags,
             gpu=gpu,
             fallback_gpus=fallback_gpus,
             high_mem=req.high_mem,

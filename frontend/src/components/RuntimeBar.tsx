@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useLatchedAction } from "../hooks/useAsyncAction";
+import { domainOfTask, prettyTask, taskIdOf, useCategories } from "../lib/categories";
 import type { ThemeMode } from "../hooks/useTheme";
 import type {
   ModelConfig,
@@ -95,6 +96,9 @@ export function RuntimeBar({
   onToggleTheme,
 }: RuntimeBarProps) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const categories = useCategories();
+  const [modelQuery, setModelQuery] = useState("");
+  const [modelDomain, setModelDomain] = useState<string | null>(null);
   // Spinner persists until the runtime actually reacts (state/model/VM count change via SSE).
   const { active: pendingAction, trigger } = useLatchedAction(
     `${session.state}|${session.active_model_id ?? ""}|${activeVmCount}|${selectedModelId}`,
@@ -112,6 +116,22 @@ export function RuntimeBar({
   }, []);
 
   const currentModel = models.find((m) => m.id === selectedModelId);
+
+  // Domain chips only for domains that have a model; the filter and search narrow the menu list.
+  const domainLabel = (id: string) => categories?.domains.find((d) => d.id === id)?.label ?? id;
+  const domainIds = Array.from(
+    new Set(models.map((m) => domainOfTask(taskIdOf(m), categories)).filter((d): d is string => Boolean(d))),
+  );
+  const domainChips = domainIds.map((id) => ({ id, label: domainLabel(id) }));
+  const q = modelQuery.trim().toLowerCase();
+  const visibleModels = models.filter((m) => {
+    if (modelDomain && domainOfTask(taskIdOf(m), categories) !== modelDomain) return false;
+    if (!q) return true;
+    const hay = [m.name, m.description, m.source.repo_id, prettyTask(taskIdOf(m), categories), ...(m.tags ?? [])]
+      .join(" ")
+      .toLowerCase();
+    return q.split(/\s+/).every((word) => hay.includes(word));
+  });
   const stateInfo = STATE_LABELS[session.state] ?? STATE_LABELS.STOPPED;
   const canBoot =
     session.state === "STOPPED" ||
@@ -185,8 +205,41 @@ export function RuntimeBar({
                   ? "Shared single Colab VM • fast NVMe hot-swap between models"
                   : "Each chat runs its own dedicated Colab VM"}
               </div>
+              {models.length >= 4 && (
+                <div className="px-1.5 pb-1.5">
+                  <input
+                    value={modelQuery}
+                    onChange={(e) => setModelQuery(e.target.value)}
+                    placeholder="Search by name, category or tag"
+                    aria-label="Search models"
+                    className="w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-900 outline-none placeholder:text-zinc-400 focus:border-zinc-400 dark:border-zinc-700 dark:bg-chatdark-bg dark:text-zinc-100"
+                  />
+                </div>
+              )}
+              {domainChips.length > 1 && (
+                <div className="flex flex-wrap gap-1 px-1.5 pb-1.5">
+                  {[{ id: null as string | null, label: "All" }, ...domainChips].map((d) => (
+                    <button
+                      key={d.id ?? "all"}
+                      type="button"
+                      aria-pressed={modelDomain === d.id}
+                      onClick={() => setModelDomain(d.id)}
+                      className={`rounded-full px-2 py-0.5 text-[11px] transition ${
+                        modelDomain === d.id
+                          ? "bg-zinc-900 text-white dark:bg-white dark:text-zinc-900"
+                          : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200 dark:bg-white/10 dark:text-zinc-300 dark:hover:bg-white/15"
+                      }`}
+                    >
+                      {d.label}
+                    </button>
+                  ))}
+                </div>
+              )}
               <div className="max-h-72 space-y-0.5 overflow-y-auto">
-                {models.map((m) => {
+                {visibleModels.length === 0 && (
+                  <p className="px-2.5 py-3 text-xs text-zinc-500 dark:text-zinc-400">No models match.</p>
+                )}
+                {visibleModels.map((m) => {
                   const selected = m.id === selectedModelId;
                   const loaded = session.active_model_id === m.id;
                   return (
@@ -215,18 +268,23 @@ export function RuntimeBar({
                         <div className="mt-0.5 line-clamp-1 text-xs text-zinc-500 dark:text-zinc-400">
                           {m.description || m.source.repo_id}
                         </div>
-                        <div className="mt-1 flex items-center gap-1.5 text-[10px] text-zinc-500 dark:text-zinc-400">
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-zinc-500 dark:text-zinc-400 [&>span]:whitespace-nowrap">
                           <span className="rounded bg-zinc-200/70 px-1.5 py-0.5 font-mono dark:bg-zinc-800">
                             {m.gpu}
                           </span>
                           <span className="rounded bg-zinc-200/70 px-1.5 py-0.5 dark:bg-zinc-800">
-                            {m.modality === "image_edit" ? "Image Edit" : m.modality === "image_to_video" ? "Image → Video" : "Chat"}
+                            {prettyTask(taskIdOf(m), categories)}
                           </span>
                           {m.quantization && (
                             <span className="rounded bg-zinc-200/70 px-1.5 py-0.5 dark:bg-zinc-800">
                               {m.quantization}
                             </span>
                           )}
+                          {(m.tags ?? []).slice(0, 3).map((t) => (
+                            <span key={t} className="rounded-full border border-zinc-300 px-1.5 py-0.5 dark:border-zinc-600">
+                              {t}
+                            </span>
+                          ))}
                         </div>
                       </div>
                       {selected && <Check className="mt-0.5 h-4 w-4 shrink-0 text-zinc-900 dark:text-white" />}

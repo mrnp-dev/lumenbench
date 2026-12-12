@@ -22,8 +22,20 @@ class FakeHF:
         self.repos: dict[str, RepoInfo] = {}
         self.jsons: dict[tuple[str, str], dict[str, Any]] = {}
 
-    def add(self, repo_id: str, files: dict[str, float], *, gated: bool = False, tags: list[str] | None = None) -> None:
-        self.repos[repo_id] = RepoInfo(repo_id, True, gated=gated, files={p: int(s * GB) for p, s in files.items()}, tags=tags or [])
+    def add(
+        self,
+        repo_id: str,
+        files: dict[str, float],
+        *,
+        gated: bool = False,
+        tags: list[str] | None = None,
+        pipeline_tag: str | None = None,
+        library: str | None = None,
+    ) -> None:
+        self.repos[repo_id] = RepoInfo(
+            repo_id, True, gated=gated, files={p: int(s * GB) for p, s in files.items()},
+            tags=tags or [], pipeline_tag=pipeline_tag, library=library,
+        )
 
     async def repo(self, repo_id: str, revision: str = "main") -> RepoInfo:
         return self.repos.get(repo_id) or RepoInfo(repo_id, False, error="Repository not found (or private).")
@@ -183,3 +195,102 @@ async def test_full_edit_and_yaml_export_import(setup_app) -> None:
         assert (await c.post("/api/models/import", json={"yaml": "::not yaml"})).status_code == 422
         ids = [m["id"] for m in (await c.get("/api/models")).json()["models"]]
         assert ids == [model["id"], "renamed-copy", "from-template"]
+
+
+# ── Categories (Hugging Face tasks) and tags ─────────────────────────────────
+
+
+async def test_category_catalog_lists_every_hub_task_and_what_runs(setup_app) -> None:
+    app, _ = setup_app
+    async with app.router.lifespan_context(app), _client(app) as c:
+        cat = (await c.get("/api/categories")).json()
+    ids = {t["id"] for t in cat["tasks"]}
+    assert len(ids) >= 50 and {"text-generation", "automatic-speech-recognition", "text-to-3d", "robotics"} <= ids
+    assert {d["id"] for d in cat["domains"]} == {"multimodal", "cv", "nlp", "audio", "tabular", "rl", "other"}
+    assert all(t["domain"] in {d["id"] for d in cat["domains"]} for t in cat["tasks"])
+    runnable = {t["id"]: t["runner"] for t in cat["tasks"] if t["runner"]}
+    assert runnable["image-to-video"] == {"adapter": "wan_i2v", "modality": "image_to_video"}
+    assert runnable["text-generation"]["adapter"] == "llama_server"
+    assert cat["runnable"] == sorted(runnable)
+    # every runner points at a real adapter/modality pair
+    adapters = (await _adapters(app))["adapters"]
+    for r in runnable.values():
+        assert r["modality"] in adapters[r["adapter"]]["modalities"]
+
+
+async def _adapters(app):
+    async with _client(app) as c:
+        return (await c.get("/api/adapters")).json()
+
+
+async def test_models_get_a_default_task_and_normalized_tags(setup_app) -> None:
+    app, _ = setup_app
+    cfg = {
+        "id": "chat", "name": "Chat", "adapter": "llama_server", "modality": "text_chat", "gpu": "T4",
+        "source": {"repo_id": "org/Chat-GGUF", "entry_model_glob": "*.gguf"},
+        "tags": [" Chat ", "chat", "Long Context", ""],
+    }
+    async with app.router.lifespan_context(app), _client(app) as c:
+        created = (await c.post("/api/models", json=cfg)).json()
+        assert created["task"] == "text-generation"  # derived from the modality
+        assert created["tags"] == ["chat", "long-context"]
+        explicit = (await c.post("/api/models", json={**cfg, "id": "vis", "modality": "multimodal_chat",
+                                                       "task": "visual-question-answering"})).json()
+        assert explicit["task"] == "visual-question-answering"
+        bad = await c.post("/api/models", json={**cfg, "id": "bad", "task": "Not A Task!"})
+        assert bad.status_code == 422
+        listed = (await c.get("/api/models")).json()["models"]
+        assert {m["id"]: m["task"] for m in listed} == {"chat": "text-generation", "vis": "visual-question-answering"}
+        patched = (await c.patch("/api/models/chat", json={"tags": ["Fast"], "task": "summarization"})).json()
+        assert patched["tags"] == ["fast"] and patched["task"] == "summarization"
+
+
+async def test_validate_warns_when_the_category_does_not_match_the_runner(setup_app) -> None:
+    app, hf = setup_app
+    hf.add("org/Chat-GGUF", {"Chat-Q4_K_M.gguf": 4.9})
+    cfg = {"id": "chat", "name": "Chat", "adapter": "llama_server", "modality": "text_chat", "gpu": "L4",
+           "source": {"repo_id": "org/Chat-GGUF", "entry_model_glob": "*Q4_K_M*.gguf"}}
+    async with app.router.lifespan_context(app), _client(app) as c:
+        async def v(**extra):
+            return (await c.post("/api/models/validate", json={"config": {**cfg, **extra}})).json()
+
+        assert (await v(task="text-generation"))["warnings"] == []
+        asr = await v(task="automatic-speech-recognition")
+        assert asr["ok"] and any("no runner for Automatic Speech Recognition" in w for w in asr["warnings"])
+        mismatch = await v(task="image-to-video")
+        assert any("normally run with the wan_i2v" in w for w in mismatch["warnings"])
+        unknown = await v(task="made-up-task")
+        assert any("isn't one of Hugging Face's known categories" in w for w in unknown["warnings"])
+
+
+async def test_inspect_reports_the_hub_category_and_suggests_task_and_tags(setup_app) -> None:
+    app, hf = setup_app
+    hf.add("org/Vision-GGUF", {"V-Q4_K_M.gguf": 3.0, "mmproj-f16.gguf": 0.5}, pipeline_tag="image-text-to-text",
+           library="gguf", tags=["gguf", "vision", "en", "license:apache-2.0", "region:us", "endpoints_compatible"])
+    hf.add("org/Plain-GGUF", {"P-Q4_K_M.gguf": 3.0}, pipeline_tag="summarization")
+    hf.add("org/Whisper", {"model.safetensors": 3.1, "config.json": 0}, pipeline_tag="automatic-speech-recognition",
+           library="transformers")
+    hf.add("org/Whisper-tiny", {"model.safetensors": 0.15}, pipeline_tag="automatic-speech-recognition")
+    hf.add("org/Styled", {"style.safetensors": 0.2}, pipeline_tag="text-to-image", tags=["lora"])
+    hf.add("org/LLM-bf16", {"model-00001.safetensors": 8, "model-00002.safetensors": 8}, pipeline_tag="text-generation")
+    hf.add("org/Futuristic", {"model.bin": 8}, pipeline_tag="smell-to-text")
+    async with app.router.lifespan_context(app), _client(app) as c:
+        async def ins(repo):
+            return (await c.post("/api/hf/inspect", json={"repo_id": repo})).json()
+
+        vis, plain, asr, llm, fut, tiny, styled = [await ins(r) for r in (
+            "org/Vision-GGUF", "org/Plain-GGUF", "org/Whisper", "org/LLM-bf16", "org/Futuristic",
+            "org/Whisper-tiny", "org/Styled")]
+    assert vis["hf_task"] == "image-text-to-text" and vis["runnable"] is True and vis["hf_domain"] == "multimodal"
+    s = vis["suggestion"]
+    assert s["task"] == "image-text-to-text"
+    assert s["tags"] == ["gguf", "vision"]  # library/extra tags kept; en, license:, region:, noise dropped
+    # a Hub category this runner doesn't cover falls back to the runner's own default task
+    assert plain["suggestion"]["task"] == "text-generation"
+    assert asr["kind"] == "unsupported" and asr["runnable"] is False and asr["hf_domain_label"] == "Audio"
+    assert any("no runner for that category yet" in n and "Automatic Speech Recognition" in n for n in asr["notes"])
+    assert llm["kind"] == "unsupported" and any("-GGUF" in n for n in llm["notes"])
+    # a small speech model is not mistaken for a LoRA; a repo the Hub tags as lora still is one
+    assert tiny["kind"] == "unsupported" and tiny["hf_task"] == "automatic-speech-recognition"
+    assert styled["kind"] == "lora"
+    assert fut["hf_task_label"] == "Smell to text" and any("newer than this Lumen Bench" in n for n in fut["notes"])

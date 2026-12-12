@@ -8,6 +8,8 @@ model:
   description: "4-bit Qwen-Image-Edit-2511 with a Lightning 8-step toggle."
   adapter: qwen_image_edit
   modality: image_edit
+  task: image-to-image
+  tags: [image-editing, diffusers, 4-bit]
   gpu: L4
   fallback_gpus: ["T4"]
   quantization: nf4

@@ -47,6 +47,7 @@ NTFS/fuse mounts also `UV_LINK_MODE=copy`.
 | Tool | Purpose | Costs compute units? |
 | --- | --- | --- |
 | `list_adapters`, `get_adapter_schema` | Which model types exist and every field each accepts | No |
+| `list_categories` | Hugging Face categories and which ones can run; models carry a `task` and `tags` | No |
 | `list_models`, `get_model` | What's configured now | No |
 | `list_templates` | Built-in and your own templates | No |
 | `inspect_hf_repo` | Read a Hugging Face repo's file list (no download) and suggest a config | No |

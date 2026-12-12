@@ -34,6 +34,9 @@ Adding a model:
 2. validate_model(config) checks repos, files, GPU policy and download size. Nothing is downloaded.
 3. add_model(config, dry_run=false) saves it. add_model defaults to a dry run so you can show the
    user the final config first. Ask before saving unless the user already told you to.
+Every model has a `task` (its Hugging Face category, e.g. text-generation, image-to-video) and free-form
+`tags`. inspect_hf_repo reports a repo's category and suggests both; list_categories shows which categories
+Lumen Bench can run. If a repo's category has no runner yet, say so rather than forcing it into another type.
 Only L4, G4 and T4 GPUs are allowed (A100/H100 are blocked). Model files are downloaded later, on the
 Colab VM, the first time the model loads. Starting or stopping a GPU costs compute units and works
 only if the user enabled it in Lumen Bench Settings; ask them first either way.
@@ -117,6 +120,23 @@ def build_server(gateway: Gateway | None = None) -> MCPServer:
         }
 
     @mcp.tool(annotations=READ)
+    async def list_categories() -> dict[str, Any]:
+        """Hugging Face model categories (pipeline tags) by domain, and which ones Lumen Bench can run today.
+
+        Every model has one `task` (its Hugging Face category) plus free-form `tags`. Only categories with a
+        `runner` can run; inspect_hf_repo tells you the category of any repo."""
+        cat = await gw.call("GET", "/api/categories")
+        domains = {d["id"]: d["label"] for d in cat["domains"]}
+        return {
+            "runnable": [t for t in cat["tasks"] if t["runner"]],
+            "not_runnable_yet": {
+                domains[d["id"]]: [t["id"] for t in cat["tasks"] if t["domain"] == d["id"] and not t["runner"]]
+                for d in cat["domains"]
+            },
+            "note": "A model's `task` must be a Hugging Face category id; put anything else in `tags`.",
+        }
+
+    @mcp.tool(annotations=READ)
     async def get_adapter_schema(adapter: str) -> dict[str, Any]:
         """Every field a model type reads: common fields, source, LoRA and component entries, runtime args, default params."""
         cat = await gw.call("GET", "/api/adapters")
@@ -135,7 +155,7 @@ def build_server(gateway: Gateway | None = None) -> MCPServer:
         """The models currently configured (id, name, type, GPU, download state)."""
         res = await gw.call("GET", "/api/models")
         return [
-            {k: m.get(k) for k in ("id", "name", "adapter", "modality", "gpu", "quantization", "drive_cached")}
+            {k: m.get(k) for k in ("id", "name", "adapter", "modality", "task", "tags", "gpu", "quantization", "drive_cached")}
             for m in res["models"]
         ] + ([] if res["models"] else [{"note": "No models yet. Use list_templates or inspect_hf_repo to start."}])
 
@@ -153,7 +173,8 @@ def build_server(gateway: Gateway | None = None) -> MCPServer:
         """Ready-made model configs (built-in and the user's own). Use add_from_template to add one."""
         return [
             {"id": t["id"], "name": t["name"], "description": t["description"], "builtin": t["builtin"],
-             "adapter": t["model"].get("adapter"), "modality": t["model"].get("modality")}
+             "adapter": t["model"].get("adapter"), "modality": t["model"].get("modality"),
+             "task": t["model"].get("task"), "tags": t["model"].get("tags", [])}
             for t in await gw.call("GET", "/api/templates")
         ]
 

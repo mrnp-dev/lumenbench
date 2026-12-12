@@ -1,5 +1,6 @@
 import type {
   AdapterCatalog,
+  CategoryCatalog,
   AppSettings,
   InspectResult,
   ModelTemplate,
@@ -58,6 +59,8 @@ export const api = {
     }),
 
   getAdapters: () => reqJson<AdapterCatalog>("/api/adapters"),
+
+  getCategories: () => reqJson<CategoryCatalog>("/api/categories"),
 
   inspectRepo: (repoId: string) =>
     reqJson<InspectResult>("/api/hf/inspect", { method: "POST", body: JSON.stringify({ repo_id: repoId }) }),

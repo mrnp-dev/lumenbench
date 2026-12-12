@@ -6,11 +6,24 @@ import re
 from enum import Enum
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+from app.hf_tasks import TASK_ID_RE, default_task_for_modality, normalize_tags
 
 
 SLUG_PATTERN = re.compile(r"^[a-z0-9-]+$")
 VMMode = Literal["shared_vm", "multi_vm"]
+
+
+def _normalize_task(value: str | None) -> str | None:
+    if value is None:
+        return None
+    task = value.strip().lower()
+    if not task:
+        return None
+    if not TASK_ID_RE.match(task):
+        raise ValueError("task must be a Hugging Face category id such as 'text-generation' (lowercase letters, digits, dashes)")
+    return task
 
 
 class RuntimeState(str, Enum):
@@ -117,6 +130,9 @@ class ModelConfig(BaseModel):
     description: str = ""
     adapter: str
     modality: Literal["image_edit", "image_to_video", "multimodal_chat", "text_chat"]
+    # Hugging Face category (pipeline_tag), e.g. "text-generation"; free-form tags on top of it.
+    task: str | None = None
+    tags: list[str] = Field(default_factory=list)
     gpu: str
     fallback_gpus: list[str] = Field(default_factory=list)
     high_mem: bool = False
@@ -135,6 +151,16 @@ class ModelConfig(BaseModel):
         if not SLUG_PATTERN.match(value):
             raise ValueError("Model id must match ^[a-z0-9-]+$")
         return value
+
+    @field_validator("task")
+    @classmethod
+    def validate_task(cls, value: str | None) -> str | None:
+        return _normalize_task(value)
+
+    @field_validator("tags")
+    @classmethod
+    def validate_tags(cls, value: list[str]) -> list[str]:
+        return normalize_tags(value)
 
     @field_validator("gpu")
     @classmethod
@@ -156,6 +182,12 @@ class ModelConfig(BaseModel):
     ) -> dict[str, dict[str, Any]]:
         return _normalize_gpu_overrides_map(value) or {}
 
+    @model_validator(mode="after")
+    def default_task(self) -> "ModelConfig":
+        if self.task is None:
+            self.task = default_task_for_modality(self.modality)
+        return self
+
 
 class ModelRegistryFile(BaseModel):
     version: int = 1
@@ -169,6 +201,9 @@ class ModelCreateRequest(BaseModel):
     description: str = ""
     adapter: str
     modality: Literal["image_edit", "image_to_video", "multimodal_chat", "text_chat"]
+    # Hugging Face category (pipeline_tag), e.g. "text-generation"; free-form tags on top of it.
+    task: str | None = None
+    tags: list[str] = Field(default_factory=list)
     gpu: str
     fallback_gpus: list[str] = Field(default_factory=list)
     high_mem: bool = False
@@ -187,6 +222,16 @@ class ModelCreateRequest(BaseModel):
         if not SLUG_PATTERN.match(value):
             raise ValueError("Model id must match ^[a-z0-9-]+$")
         return value
+
+    @field_validator("task")
+    @classmethod
+    def validate_task(cls, value: str | None) -> str | None:
+        return _normalize_task(value)
+
+    @field_validator("tags")
+    @classmethod
+    def validate_tags(cls, value: list[str]) -> list[str]:
+        return normalize_tags(value)
 
     @field_validator("gpu")
     @classmethod
@@ -209,6 +254,8 @@ class ModelCreateRequest(BaseModel):
 class ModelUpdateRequest(BaseModel):
     name: str | None = None
     description: str | None = None
+    task: str | None = None
+    tags: list[str] | None = None
     gpu: str | None = None
     fallback_gpus: list[str] | None = None
     high_mem: bool | None = None
@@ -217,6 +264,16 @@ class ModelUpdateRequest(BaseModel):
     runtime_args: dict[str, Any] | None = None
     gpu_runtime_overrides: dict[str, dict[str, Any]] | None = None
     defaults: dict[str, Any] | None = None
+
+    @field_validator("task")
+    @classmethod
+    def validate_task(cls, value: str | None) -> str | None:
+        return _normalize_task(value)
+
+    @field_validator("tags")
+    @classmethod
+    def validate_tags(cls, value: list[str] | None) -> list[str] | None:
+        return normalize_tags(value) if value is not None else None
 
     @field_validator("gpu")
     @classmethod

@@ -77,6 +77,9 @@ export interface ModelConfig {
   description: string;
   adapter: string;
   modality: "image_edit" | "image_to_video" | "multimodal_chat" | "text_chat";
+  /** Hugging Face category (pipeline tag), e.g. "text-generation". */
+  task?: string | null;
+  tags?: string[];
   gpu: string;
   fallback_gpus?: string[];
   high_mem: boolean;
@@ -280,7 +283,7 @@ export interface GenerationState {
 
 // ── Model setup (Add/Edit Model) ────────────────────────────────────────────
 
-export type FieldType = "string" | "int" | "float" | "bool" | "select" | "string_list" | "json" | "gpu";
+export type FieldType = "string" | "int" | "float" | "bool" | "select" | "string_list" | "json" | "gpu" | "tags" | "task";
 
 export interface FieldSpec {
   key: string;
@@ -328,6 +331,13 @@ export interface InspectResult {
   notes: string[];
   total_gb?: number;
   pipeline?: string;
+  /** What Hugging Face says the repo is (its pipeline tag) and whether Lumen Bench has a runner for it. */
+  hf_task?: string;
+  hf_task_label?: string;
+  hf_domain?: string;
+  hf_domain_label?: string;
+  runnable?: boolean;
+  library?: string | null;
   quantizations?: string[];
   lora_files?: string[];
   suggestion?: Record<string, unknown>;
@@ -339,4 +349,18 @@ export interface ValidationResult {
   warnings: string[];
   files: { what: string; repo_id: string; files: number; gb: number }[];
   download_gb?: number | null;
+}
+
+export interface CategoryTask {
+  id: string;
+  label: string;
+  domain: string;
+  /** Present when Lumen Bench can run this category today. */
+  runner: { adapter: string; modality: ModelConfig["modality"] } | null;
+}
+
+export interface CategoryCatalog {
+  domains: { id: string; label: string }[];
+  tasks: CategoryTask[];
+  runnable: string[];
 }
