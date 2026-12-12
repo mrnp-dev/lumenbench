@@ -102,6 +102,8 @@ class ModelCapabilities(BaseModel):
     supports_video_in: bool = False
     supports_images_out: bool = False
     supports_video_out: bool = False
+    supports_audio_in: bool = False
+    supports_audio_out: bool = False
     supports_system_prompt: bool = False
 
 
@@ -129,7 +131,7 @@ class ModelConfig(BaseModel):
     name: str
     description: str = ""
     adapter: str
-    modality: Literal["image_edit", "image_to_video", "multimodal_chat", "text_chat"]
+    modality: Literal["image_edit", "image_to_video", "multimodal_chat", "text_chat", "task_pipeline"]
     # Hugging Face category (pipeline_tag), e.g. "text-generation"; free-form tags on top of it.
     task: str | None = None
     tags: list[str] = Field(default_factory=list)
@@ -186,6 +188,8 @@ class ModelConfig(BaseModel):
     def default_task(self) -> "ModelConfig":
         if self.task is None:
             self.task = default_task_for_modality(self.modality)
+        if self.task is None:
+            raise ValueError("task is required for transformers_pipeline models (e.g. automatic-speech-recognition).")
         return self
 
 
@@ -200,7 +204,7 @@ class ModelCreateRequest(BaseModel):
     name: str
     description: str = ""
     adapter: str
-    modality: Literal["image_edit", "image_to_video", "multimodal_chat", "text_chat"]
+    modality: Literal["image_edit", "image_to_video", "multimodal_chat", "text_chat", "task_pipeline"]
     # Hugging Face category (pipeline_tag), e.g. "text-generation"; free-form tags on top of it.
     task: str | None = None
     tags: list[str] = Field(default_factory=list)
@@ -237,6 +241,12 @@ class ModelCreateRequest(BaseModel):
     @classmethod
     def normalize_gpu(cls, value: str) -> str:
         return value.strip().upper()
+
+    @model_validator(mode="after")
+    def task_models_need_a_category(self) -> "ModelCreateRequest":
+        if self.modality == "task_pipeline" and not self.task:
+            raise ValueError("task is required for transformers_pipeline models (e.g. automatic-speech-recognition).")
+        return self
 
     @field_validator("fallback_gpus")
     @classmethod

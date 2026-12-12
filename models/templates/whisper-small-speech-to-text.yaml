@@ -1,0 +1,25 @@
+template:
+  id: whisper-small-speech-to-text
+  name: "Whisper small speech-to-text (any Hugging Face task, starter)"
+  description: "Transcribes an attached audio file with OpenAI Whisper small through the generic transformers runner. A small download that fits a T4. Swap the repo for any speech-recognition model, or change the category to use another kind of model."
+model:
+  id: whisper-small
+  name: "Whisper small (speech to text)"
+  description: "OpenAI Whisper small. Attach an audio file; set the language or translate-to-English in the options."
+  adapter: transformers_pipeline
+  modality: task_pipeline
+  task: automatic-speech-recognition
+  tags: [speech, audio, whisper]
+  gpu: T4
+  fallback_gpus: [L4]
+  estimated_vram_gb: 2.2
+  estimated_disk_gb: 0.97
+  source:
+    repo_id: "openai/whisper-small"
+    revision: "main"
+    allow_patterns: ["*.json", "*.txt", "*.safetensors"]
+  runtime_args:
+    torch_dtype: auto
+    trust_remote_code: false
+    device_map: false
+  defaults: {}

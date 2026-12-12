@@ -32,6 +32,39 @@ def detect_video_mime(raw: bytes) -> str | None:
     return None
 MAX_VIDEO_BYTES = 300 * 1024 * 1024  # 300 MB
 
+AUDIO_MIME_TYPES: dict[str, str] = {
+    "audio/wav": "wav",
+    "audio/mpeg": "mp3",
+    "audio/flac": "flac",
+    "audio/ogg": "ogg",
+    "audio/mp4": "m4a",
+    "audio/webm": "webm",
+}
+MAX_AUDIO_BYTES = 100 * 1024 * 1024  # 100 MB
+# Browsers and tools label the same formats differently.
+_AUDIO_ALIASES = {
+    "audio/x-wav": "audio/wav", "audio/wave": "audio/wav", "audio/vnd.wave": "audio/wav",
+    "audio/mp3": "audio/mpeg", "audio/x-flac": "audio/flac", "audio/x-m4a": "audio/mp4", "audio/m4a": "audio/mp4",
+    "application/ogg": "audio/ogg",
+}
+
+
+def detect_audio_mime(raw: bytes, declared: str | None = None) -> str | None:
+    """Identify WAV/MP3/FLAC/OGG from magic bytes. MP4/M4A and WebM share headers with video, so those
+    are only accepted when the upload is declared as audio."""
+    if raw[:4] == b"RIFF" and raw[8:12] == b"WAVE":
+        return "audio/wav"
+    if raw[:3] == b"ID3" or (len(raw) > 2 and raw[0] == 0xFF and raw[1] & 0xE0 == 0xE0):
+        return "audio/mpeg"
+    if raw[:4] == b"fLaC":
+        return "audio/flac"
+    if raw[:4] == b"OggS":
+        return "audio/ogg"
+    declared = _AUDIO_ALIASES.get((declared or "").lower(), (declared or "").lower())
+    if declared in ("audio/mp4", "audio/webm") and (detect_video_mime(raw) is not None):
+        return declared
+    return None
+
 
 class MediaValidationError(ValueError):
     """Raised when uploaded or generated media fails validation."""
@@ -142,6 +175,43 @@ class MediaStore:
             file_path=filename,
             width=width,
             height=height,
+            size_bytes=len(raw_bytes),
+            sha256=hashlib.sha256(raw_bytes).hexdigest(),
+            conversation_id=conversation_id,
+            model_id=model_id,
+            prompt=prompt,
+            meta=meta,
+        )
+
+    async def save_audio_bytes(
+        self,
+        raw_bytes: bytes,
+        *,
+        declared_mime: str | None = None,
+        role: str = "input",
+        conversation_id: str | None = None,
+        model_id: str | None = None,
+        prompt: str | None = None,
+        meta: dict[str, Any] | None = None,
+    ) -> MediaAssetOut:
+        """Store WAV, MP3, FLAC, OGG, M4A or WebM audio (format detected from its header bytes)."""
+        if not raw_bytes:
+            raise MediaValidationError("Empty audio.")
+        if len(raw_bytes) > MAX_AUDIO_BYTES:
+            raise MediaValidationError(f"Audio exceeds max size of {MAX_AUDIO_BYTES // (1024 * 1024)} MB.")
+        mime = detect_audio_mime(raw_bytes, declared_mime)
+        if mime is None:
+            raise MediaValidationError("Unsupported audio: use WAV, MP3, FLAC, OGG, M4A or WebM.")
+        media_id = f"med_{uuid.uuid4().hex[:16]}"
+        filename = f"{media_id}.{AUDIO_MIME_TYPES[mime]}"
+        self._safe_path(filename).write_bytes(raw_bytes)
+        return await self.db.insert_media_asset(
+            media_id=media_id,
+            role=role,
+            mime_type=mime,
+            file_path=filename,
+            width=None,
+            height=None,
             size_bytes=len(raw_bytes),
             sha256=hashlib.sha256(raw_bytes).hexdigest(),
             conversation_id=conversation_id,

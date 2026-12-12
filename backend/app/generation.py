@@ -63,6 +63,30 @@ async def _encode_image_inputs(media_store: Any, model: ModelConfig, media_ids: 
     return encoded
 
 
+async def _encode_task_inputs(media_store: Any, model: ModelConfig, media_ids: list[str]) -> list[dict[str, str]]:
+    """Attachments for a task model: images and audio only, checked against what the task accepts."""
+    allow_image = model.capabilities.supports_images_in
+    allow_audio = model.capabilities.supports_audio_in
+    encoded: list[dict[str, str]] = []
+    for mid in media_ids:
+        found = await media_store.read_media_bytes(mid)
+        if found is None:
+            raise ValueError(f"Referenced input media not found: {mid}")
+        raw, mime = found
+        if mime.startswith("image/") and allow_image or mime.startswith("audio/") and allow_audio:
+            encoded.append({"data_b64": base64.b64encode(raw).decode("ascii"), "mime_type": mime})
+            continue
+        accepts = " or ".join(k for k, ok in (("an image", allow_image), ("an audio file", allow_audio)) if ok) or "no attachments"
+        raise ValueError(f"{model.name} takes {accepts}; this attachment is {mime}.")
+    return encoded
+
+
+async def _task_history(db: Any, conv_id: str) -> list[dict[str, Any]]:
+    """Prior turns as plain chat messages (text only), for task models that can continue a conversation."""
+    history = await db.list_messages(conv_id)
+    return [{"role": h.role, "content": h.content} for h in history if h.content]
+
+
 async def _chat_messages(db: Any, media_store: Any, conv: Any, model: ModelConfig, params: dict[str, Any]) -> list[dict[str, Any]]:
     history = await db.list_messages(conv.id)
     system_prompt = params.get("system_prompt") or conv.system_prompt or model.defaults.get("system_prompt")
@@ -141,6 +165,19 @@ async def execute_generation(state: Any, job: dict[str, Any], emit: Emit = _noop
 
             if resume_dispatched:
                 events = orchestrator.follow_job(conversation_id=conv_id, model=ready_model, request_id=job_id)
+            elif ready_model.modality == "task_pipeline":
+                task_inputs = await _encode_task_inputs(media_store, ready_model, job.get("input_media_ids") or [])
+                history = await _task_history(db, conv_id)
+                await db.mark_pending_job(job_id, "dispatched")
+                events = orchestrator.run_task(
+                    conversation_id=conv_id,
+                    model=ready_model,
+                    prompt=content,
+                    inputs=task_inputs,
+                    history=history,
+                    params=params,
+                    request_id=job_id,
+                )
             elif ready_model.modality in ("image_edit", "image_to_video"):
                 inputs = await _encode_image_inputs(media_store, ready_model, job.get("input_media_ids") or [])
                 await db.mark_pending_job(job_id, "dispatched")
@@ -181,9 +218,19 @@ async def execute_generation(state: Any, job: dict[str, Any], emit: Emit = _noop
                     chunks.append(txt)
                     await orchestrator.generation_update(conv_id, text_delta=txt)
                     await emit("token", {"text": txt})
-                elif etype in ("image", "video"):
+                elif etype in ("image", "video", "audio"):
                     raw = base64.b64decode(evt["data_b64"])
-                    if etype == "image":
+                    if etype == "audio":
+                        saved = await media_store.save_audio_bytes(
+                            raw,
+                            declared_mime=evt.get("mime_type", "audio/wav"),
+                            role="output",
+                            conversation_id=conv_id,
+                            model_id=ready_model.id,
+                            prompt=content,
+                            meta={"params": params, "sampling_rate": evt.get("sampling_rate")},
+                        )
+                    elif etype == "image":
                         saved = await media_store.save_image_bytes(
                             raw,
                             role="output",
@@ -237,6 +284,8 @@ async def execute_generation(state: Any, job: dict[str, Any], emit: Emit = _noop
                     metrics = {"elapsed_ms": elapsed_ms, "seed": used_seed, "vram_used_mb": sess.vram_used_mb}
                 else:
                     reply = "".join(chunks).strip()
+                    if not reply and ready_model.modality == "task_pipeline":
+                        reply = done_text or ("Done." if out_media_ids else "")
                     metrics = {"elapsed_ms": elapsed_ms, "vram_used_mb": sess.vram_used_mb}
                 if resume_dispatched:
                     metrics["resumed_after_restart"] = True

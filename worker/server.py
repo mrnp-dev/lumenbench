@@ -45,6 +45,15 @@ class ImageEditRequest(BaseModel):
     params: dict[str, Any] = Field(default_factory=dict)
 
 
+class TaskRequest(BaseModel):
+    model_id: str
+    request_id: str | None = None
+    prompt: str = ""
+    inputs: list[dict[str, str]] = Field(default_factory=list)  # attachments: {data_b64, mime_type}
+    history: list[dict[str, Any]] = Field(default_factory=list)  # prior chat turns, text only
+    params: dict[str, Any] = Field(default_factory=dict)
+
+
 class ChatRequest(BaseModel):
     model_id: str
     request_id: str | None = None
@@ -349,6 +358,19 @@ def create_worker_app(cache_mgr: CacheManager | None = None) -> FastAPI:
             req.model_id,
             req.request_id,
             {"prompt": req.prompt, "images": req.images, "params": req.params},
+        )
+        return _job_stream(job)
+
+    @app.post("/infer/task")
+    async def infer_task(req: TaskRequest) -> StreamingResponse:
+        if state.active_adapter is None or state.active_model_id != req.model_id:
+            raise HTTPException(status_code=409, detail="Requested model is not loaded.")
+
+        job = state.start_job(
+            "task",
+            req.model_id,
+            req.request_id,
+            {"prompt": req.prompt, "inputs": req.inputs, "history": req.history, "params": req.params},
         )
         return _job_stream(job)
 

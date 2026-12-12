@@ -19,9 +19,11 @@ from pydantic import ValidationError
 from app.adapter_schemas import ADAPTERS
 from app.hf_tasks import (
     DOMAIN_LABELS,
+    PIPELINE_TASKS,
     RUNNERS,
     TASKS,
     default_task_for_modality,
+    can_run_with,
     domain_of,
     suggest_tags,
     task_label,
@@ -149,8 +151,7 @@ def _category_info(info: RepoInfo) -> dict[str, Any]:
 
 def _pick_task(info: RepoInfo, modality: str) -> str | None:
     """The Hub's category when this runner handles it, otherwise the runner's default."""
-    run = RUNNERS.get(info.pipeline_tag or "")
-    if run and run[1] == modality:
+    if any(m == modality for _, m in RUNNERS.get(info.pipeline_tag or "", [])):
         return info.pipeline_tag
     return default_task_for_modality(modality)
 
@@ -284,6 +285,14 @@ async def inspect_repo(client: HFClient, repo_id: str, revision: str = "main") -
         return result
 
     safetensors = sorted(p for p in files if p.endswith(".safetensors"))
+    is_lora = any("lora" in t.lower() for t in info.tags)
+    if (
+        "config.json" in files
+        and info.pipeline_tag in PIPELINE_TASKS
+        and not is_lora
+        and (safetensors or any(p.endswith(".bin") for p in files))
+    ):
+        return await _suggest_pipeline(client, info, revision, result, total)
     # A small .safetensors repo is only assumed to be a LoRA when the Hub says so, or when it has no
     # category of its own that we'd otherwise explain (a 150 MB speech model is not a LoRA).
     looks_small = total < 3e9 and (info.pipeline_tag is None or info.pipeline_tag in RUNNERS)
@@ -302,6 +311,48 @@ async def inspect_repo(client: HFClient, repo_id: str, revision: str = "main") -
         "No model_index.json (diffusers) or GGUF files found; Lumen Bench can't run this repo directly.",
         *([note] if info.pipeline_tag else []),
     ])
+    return result
+
+
+async def _suggest_pipeline(
+    client: HFClient, info: RepoInfo, revision: str, result: dict[str, Any], total: int
+) -> dict[str, Any]:
+    """A plain transformers repo in a category the generic pipeline runner handles."""
+    files = info.files
+    task = info.pipeline_tag or ""
+    weights = "*.safetensors" if any(p.endswith(".safetensors") for p in files) else "*.bin"
+    # Only patterns that match something: validation rejects a pattern that matches no file.
+    allow = [pat for pat in ("*.json", "*.txt", "*.model", "*.tiktoken", weights)
+             if any(fnmatch.fnmatch(p, pat) for p in files)]
+    size = sum(_match_paths(files, allow).values())
+    cfg = await client.json_file(info.repo_id, "config.json", revision) or {}
+    if cfg.get("auto_map"):
+        result["notes"].append(
+            "This model ships its own Python code (auto_map). It won't load unless you turn on Trust remote code, "
+            "which runs that code on your Colab VM; read the repo first."
+        )
+    if size > 14e9:
+        result["notes"].append(
+            f"At about {_gb(size)} GB this won't fit a 24 GB GPU in full precision. Turn on device_map (offloads "
+            "to CPU, slower) or look for a GGUF or smaller version."
+        )
+    elif task == "text-generation" and size > 3e9:
+        result["notes"].append("A GGUF conversion of this model (a '-GGUF' repo) usually loads faster and uses less memory.")
+    spec = PIPELINE_TASKS[task]
+    gen = task in {"text-generation", "summarization", "translation", "image-to-text", "image-text-to-text", "text-to-audio"}
+    vram = round(_gb(size) * 1.2 + 1.0, 1)
+    result.update(kind="model", suggestion={
+        "id": _slug(info.repo_id), "name": info.repo_id.split("/")[-1], "adapter": "transformers_pipeline",
+        "modality": "task_pipeline", "task": task,
+        "tags": _tags_for(info, task, *(["transformers"] if not info.library else [])),
+        "gpu": "T4" if vram <= 13 else "L4", "fallback_gpus": ["L4"] if vram <= 13 else ["T4"],
+        "estimated_disk_gb": _gb(size), "estimated_vram_gb": vram,
+        "source": {"repo_id": info.repo_id, "revision": revision, "allow_patterns": allow},
+        "runtime_args": {"torch_dtype": "auto", "trust_remote_code": False, "device_map": size > 14e9},
+        "defaults": {"max_new_tokens": 256} if gen else {},
+    })
+    if spec["inputs"]:
+        result["notes"].append(f"Needs an attached {' and '.join(spec['inputs'])} file in each message.")
     return result
 
 
@@ -339,9 +390,10 @@ async def validate_config(
                 f"Lumen Bench has no runner for {task_label(req.task)} models yet; this model will use the "
                 f"{req.adapter} runner, which is built for other tasks. Keep it as a tag instead."
             )
-        elif RUNNERS[req.task][0] != req.adapter:
+        elif not can_run_with(req.task, req.adapter):
             warnings.append(
-                f"{task_label(req.task)} is normally run with the {RUNNERS[req.task][0]} model type, not {req.adapter}."
+                f"{task_label(req.task)} is normally run with the {' or '.join(a for a, _ in RUNNERS[req.task])} "
+                f"model type, not {req.adapter}."
             )
     for g in [req.gpu, *req.fallback_gpus]:
         try:

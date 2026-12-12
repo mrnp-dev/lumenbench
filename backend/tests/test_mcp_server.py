@@ -79,10 +79,11 @@ async def test_agent_can_discover_inspect_and_add_a_model(tmp_path: Path) -> Non
 
 async def _agent_can_discover_inspect_and_add_a_model(client: Client, app: Any, hf: FakeHF) -> None:
     adapters = await _call(client, "list_adapters")
-    assert set(adapters["adapters"]) == {"qwen_image_edit", "wan_i2v", "llama_server"}
+    assert set(adapters["adapters"]) == {"qwen_image_edit", "wan_i2v", "llama_server", "transformers_pipeline"}
     cats = await _call(client, "list_categories")
     assert {t["id"] for t in cats["runnable"]} >= {"text-generation", "image-to-video"}
-    assert "automatic-speech-recognition" in cats["not_runnable_yet"]["Audio"]
+    assert "voice-activity-detection" in cats["not_runnable_yet"]["Audio"]
+    assert "automatic-speech-recognition" in {t["id"] for t in cats["runnable"]}
     schema = await _call(client, "get_adapter_schema", adapter="llama_server")
     assert schema["lora_fields"] == [] and any(f["key"] == "entry_model_glob" for f in schema["adapter"]["source_fields"])
     assert (await client.call_tool("get_adapter_schema", {"adapter": "nope"})).is_error

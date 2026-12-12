@@ -11,6 +11,7 @@ from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 
 from app.generation import execute_generation, spawn
+from app.hf_tasks import PIPELINE_TASKS
 from app.schemas import (
     ConversationCreate,
     ConversationOut,
@@ -21,6 +22,23 @@ from app.sse import format_sse
 
 
 router = APIRouter(prefix="/api/conversations", tags=["conversations"])
+
+
+async def _check_task_request(db: Any, model: Any, req: Any) -> None:
+    """Refuse a task-model message that can't work, before any GPU is booted for it."""
+    io = PIPELINE_TASKS.get(model.task or "")
+    if io is None:
+        return
+    kinds: set[str] = set()
+    for mid in req.input_media_ids:
+        row = await db.get_media_row(mid)
+        if row is not None:
+            kinds.add(str(row["mime_type"]).split("/")[0])
+    for needed in io["inputs"]:
+        if needed not in kinds:
+            raise HTTPException(status_code=422, detail=f"{model.name} needs an {needed} attached ({io['hint']}).")
+    if io["needs_prompt"] and not req.content.strip():
+        raise HTTPException(status_code=422, detail=f"{model.name} needs some text: {io['hint']}.")
 
 
 @router.get("", response_model=list[ConversationOut])
@@ -103,6 +121,9 @@ async def send_message(
         model = registry.require_model(target_model_id)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    if model.modality == "task_pipeline":
+        await _check_task_request(db, model, req)
 
     if req.edit_message_id:
         target_msg = await db.get_message(req.edit_message_id)

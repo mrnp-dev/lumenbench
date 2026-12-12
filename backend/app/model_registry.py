@@ -8,6 +8,7 @@ from typing import Any
 
 import yaml
 
+from app.hf_tasks import PIPELINE_TASKS
 from app.schemas import (
     ModelCapabilities,
     ModelConfig,
@@ -23,8 +24,20 @@ class RegistryValidationError(ValueError):
 
 
 def default_capabilities_for_adapter(
-    adapter: str, modality: str
+    adapter: str, modality: str, task: str | None = None
 ) -> ModelCapabilities:
+    if modality == "task_pipeline":
+        io = PIPELINE_TASKS.get(task or "") or {"inputs": [], "outputs": ["text"]}
+        return ModelCapabilities(
+            supports_streaming=False,
+            supports_progress_steps=False,
+            supports_images_in="image" in io["inputs"],
+            max_images_in=(4 if task == "image-text-to-text" else 1) if "image" in io["inputs"] else 0,
+            supports_audio_in="audio" in io["inputs"],
+            supports_images_out="image" in io["outputs"],
+            supports_audio_out="audio" in io["outputs"],
+            supports_system_prompt=False,
+        )
     if adapter == "wan_i2v" or modality == "image_to_video":
         return ModelCapabilities(
             supports_streaming=False,
@@ -138,7 +151,7 @@ class ModelRegistry:
     def _build_model(self, req: ModelCreateRequest) -> ModelConfig:
         gpu = validate_gpu_policy(req.gpu, self._data.policy)
         fallback_gpus = [validate_gpu_policy(fg, self._data.policy) for fg in req.fallback_gpus]
-        caps = req.capabilities or default_capabilities_for_adapter(req.adapter, req.modality)
+        caps = req.capabilities or default_capabilities_for_adapter(req.adapter, req.modality, req.task)
         data = req.model_dump(exclude={"capabilities"})
         data.update(gpu=gpu, fallback_gpus=fallback_gpus, capabilities=caps.model_dump())
         return ModelConfig.model_validate(data)
@@ -164,7 +177,7 @@ class ModelRegistry:
         fallback_gpus = [
             validate_gpu_policy(fg, self._data.policy) for fg in req.fallback_gpus
         ]
-        caps = req.capabilities or default_capabilities_for_adapter(req.adapter, req.modality)
+        caps = req.capabilities or default_capabilities_for_adapter(req.adapter, req.modality, req.task)
         model = ModelConfig(
             id=req.id,
             name=req.name,

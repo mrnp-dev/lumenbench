@@ -7,7 +7,7 @@ from typing import Literal
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response
 
-from app.media_store import MediaValidationError, detect_video_mime
+from app.media_store import MediaValidationError, detect_audio_mime, detect_video_mime
 from app.schemas import ArtifactOut, MediaAssetOut
 
 
@@ -37,11 +37,13 @@ async def upload_media(
     height: int | None = Form(default=None),
     source_video_id: str | None = Form(default=None),
 ) -> MediaAssetOut:
-    """Upload an image (PNG/JPEG/WEBP) or a video (MP4/MOV/WebM). Videos can't be decoded
+    """Upload an image (PNG/JPEG/WEBP), a video (MP4/MOV/WebM) or audio (WAV/MP3/FLAC/OGG/M4A). Videos can't be decoded
     server-side, so the browser may pass their dimensions."""
     raw = await file.read()
     store = request.app.state.media_store
     try:
+        if (file.content_type or "").startswith("audio/") or detect_audio_mime(raw):
+            return await store.save_audio_bytes(raw, declared_mime=file.content_type, role="input")
         if (file.content_type or "").startswith("video/") or detect_video_mime(raw):
             return await store.save_video_bytes(raw, role="input", width=width, height=height)
         meta = None

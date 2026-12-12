@@ -118,6 +118,40 @@ ADAPTERS: dict[str, dict[str, Any]] = {
             "system_prompt": "You are a helpful assistant.",
         },
     },
+    "transformers_pipeline": {
+        "label": "Any Hugging Face task (transformers pipeline)",
+        "description": (
+            "Runs a plain Hugging Face transformers model through transformers.pipeline: speech to text and "
+            "text to speech, image and audio classification, object detection, segmentation, depth, captioning, "
+            "summarization, translation, embeddings, visual/document question answering, and safetensors text "
+            "models. The Category decides what the model does; pick the one the model card lists."
+        ),
+        "modalities": ["task_pipeline"],
+        "default_gpu": "T4",
+        "source_fields": [
+            {"key": "repo_id", "label": "Hugging Face repo", "type": "string", "required": True,
+             "help": "A transformers repo with config.json and safetensors weights, e.g. openai/whisper-small."},
+            {"key": "revision", "label": "Revision", "type": "string", "default": "main"},
+            {"key": "allow_patterns", "label": "Only download files matching", "type": "string_list",
+             "help": 'Skip duplicate weight formats, e.g. ["*.json", "*.txt", "*.safetensors"].'},
+        ],
+        "supports_loras": False,
+        "supports_components": False,
+        "runtime_fields": [
+            {"key": "torch_dtype", "label": "Precision", "type": "select",
+             "options": ["auto", "float16", "bfloat16", "float32"], "default": "auto",
+             "help": "auto uses the dtype the checkpoint was saved in. T4 has no bfloat16; it falls back to float16."},
+            {"key": "device_map", "label": "Spread over GPU and CPU (device_map)", "type": "bool", "default": False,
+             "help": "For models too big for the GPU. Slower. Needs accelerate (installed automatically)."},
+            {"key": "trust_remote_code", "label": "Trust remote code", "type": "bool", "default": False,
+             "help": "Runs Python code from the model repo on your Colab VM. Only for repos you have read."},
+            {"key": "pipeline_task", "label": "Pipeline task override", "type": "string",
+             "help": "Use a different supported category than the model's own, e.g. text-to-audio for a TTS model."},
+            {"key": "model_kwargs", "label": "Extra model kwargs", "type": "json",
+             "help": 'Passed to from_pretrained, e.g. {"attn_implementation": "sdpa"}.'},
+        ],
+        "default_params": {"max_new_tokens": 256},
+    },
 }
 
 LORA_FIELDS: list[dict[str, Any]] = [

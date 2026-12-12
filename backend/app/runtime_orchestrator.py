@@ -1824,6 +1824,45 @@ else:
                     sess, RuntimeState.READY, message=f"Completed in {elapsed} ms."
                 )
 
+    async def run_task(
+        self,
+        *,
+        conversation_id: str = "default",
+        model: ModelConfig,
+        prompt: str,
+        inputs: list[dict[str, str]],
+        history: list[dict[str, Any]],
+        params: dict[str, Any],
+        request_id: str | None = None,
+    ) -> AsyncIterator[dict[str, Any]]:
+        """Run a Hugging Face task model (speech, vision, text pipelines) with optional attachments."""
+        sess = self.get_session(conversation_id)
+        sess.watchdog.touch()
+        await self._set_session_state(sess, RuntimeState.GENERATING, message=f"Running {model.name}...")
+        payload = {
+            "model_id": model.id,
+            "prompt": prompt,
+            "inputs": inputs,
+            "history": history,
+            "params": {**model.defaults, **params},
+            "request_id": request_id,
+        }
+        try:
+            async with self._worker_client(sess.local_port, 900.0) as client:
+                async with client.stream("POST", "/infer/task", json=payload) as resp:
+                    resp.raise_for_status()
+                    async for line in resp.aiter_lines():
+                        if not line.strip():
+                            continue
+                        evt = json.loads(line)
+                        sess.watchdog.touch()
+                        yield evt
+        finally:
+            await self._refresh_gpu_metrics(sess)
+            sess.watchdog.touch()
+            if sess.state == RuntimeState.GENERATING:
+                await self._set_session_state(sess, RuntimeState.READY, message="Ready.")
+
     async def run_chat(
         self,
         *,

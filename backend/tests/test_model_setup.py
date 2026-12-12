@@ -65,7 +65,7 @@ async def test_adapter_catalog_describes_every_model_type(setup_app) -> None:
     app, _ = setup_app
     async with app.router.lifespan_context(app), _client(app) as c:
         cat = (await c.get("/api/adapters")).json()
-    assert set(cat["adapters"]) == {"qwen_image_edit", "wan_i2v", "llama_server"}
+    assert set(cat["adapters"]) == {"qwen_image_edit", "wan_i2v", "llama_server", "transformers_pipeline"}
     llama = cat["adapters"]["llama_server"]
     assert {"text_chat", "multimodal_chat"} == set(llama["modalities"])
     assert any(f["key"] == "entry_model_glob" and f.get("required") for f in llama["source_fields"])
@@ -152,7 +152,7 @@ async def test_builtin_templates_are_valid_and_user_templates_round_trip(setup_a
     async with app.router.lifespan_context(app), _client(app) as c:
         templates = (await c.get("/api/templates")).json()
         builtin = {t["id"]: t for t in templates if t["builtin"]}
-        assert set(builtin) == {"qwen-image-edit-2511-4bit", "wan22-i2v-a14b", "gemma3-4b-vision-chat"}
+        assert set(builtin) == {"qwen-image-edit-2511-4bit", "wan22-i2v-a14b", "gemma3-4b-vision-chat", "whisper-small-speech-to-text"}
         for t in builtin.values():
             res = (await c.post("/api/models/validate", json={"config": t["model"], "check_remote": False})).json()
             assert res["ok"], (t["id"], res["errors"])
@@ -208,14 +208,23 @@ async def test_category_catalog_lists_every_hub_task_and_what_runs(setup_app) ->
     assert len(ids) >= 50 and {"text-generation", "automatic-speech-recognition", "text-to-3d", "robotics"} <= ids
     assert {d["id"] for d in cat["domains"]} == {"multimodal", "cv", "nlp", "audio", "tabular", "rl", "other"}
     assert all(t["domain"] in {d["id"] for d in cat["domains"]} for t in cat["tasks"])
-    runnable = {t["id"]: t["runner"] for t in cat["tasks"] if t["runner"]}
-    assert runnable["image-to-video"] == {"adapter": "wan_i2v", "modality": "image_to_video"}
-    assert runnable["text-generation"]["adapter"] == "llama_server"
-    assert cat["runnable"] == sorted(runnable)
+    by_id = {t["id"]: t for t in cat["tasks"]}
+    runnable = {i: t["runners"] for i, t in by_id.items() if t["runners"]}
+    assert by_id["image-to-video"]["runner"] == {"adapter": "wan_i2v", "modality": "image_to_video"}
+    # a category can have several runners, best first: GGUF chat via llama.cpp, safetensors via transformers
+    assert [r["adapter"] for r in runnable["text-generation"]] == ["llama_server", "transformers_pipeline"]
+    assert [r["adapter"] for r in runnable["automatic-speech-recognition"]] == ["transformers_pipeline"]
+    assert cat["runnable"] == sorted(runnable) and len(runnable) >= 28
+    assert by_id["automatic-speech-recognition"]["io"] == {
+        "inputs": ["audio"], "needs_prompt": False, "outputs": ["text"], "hint": "Attach an audio file to transcribe",
+    }
+    assert by_id["image-to-video"]["io"] is None  # only pipeline categories describe their own I/O
+    assert by_id["text-to-3d"]["runner"] is None and by_id["text-to-3d"]["runners"] == []
     # every runner points at a real adapter/modality pair
     adapters = (await _adapters(app))["adapters"]
-    for r in runnable.values():
-        assert r["modality"] in adapters[r["adapter"]]["modalities"]
+    for runs in runnable.values():
+        for r in runs:
+            assert r["modality"] in adapters[r["adapter"]]["modalities"]
 
 
 async def _adapters(app):
@@ -255,10 +264,14 @@ async def test_validate_warns_when_the_category_does_not_match_the_runner(setup_
             return (await c.post("/api/models/validate", json={"config": {**cfg, **extra}})).json()
 
         assert (await v(task="text-generation"))["warnings"] == []
+        threed = await v(task="text-to-3d")
+        assert threed["ok"] and any("no runner for Text-to-3D" in w for w in threed["warnings"])
         asr = await v(task="automatic-speech-recognition")
-        assert asr["ok"] and any("no runner for Automatic Speech Recognition" in w for w in asr["warnings"])
+        assert any("normally run with the transformers_pipeline" in w for w in asr["warnings"])
         mismatch = await v(task="image-to-video")
         assert any("normally run with the wan_i2v" in w for w in mismatch["warnings"])
+        both = await v(task="text-generation", adapter="llama_server")
+        assert both["warnings"] == []
         unknown = await v(task="made-up-task")
         assert any("isn't one of Hugging Face's known categories" in w for w in unknown["warnings"])
 
@@ -268,29 +281,58 @@ async def test_inspect_reports_the_hub_category_and_suggests_task_and_tags(setup
     hf.add("org/Vision-GGUF", {"V-Q4_K_M.gguf": 3.0, "mmproj-f16.gguf": 0.5}, pipeline_tag="image-text-to-text",
            library="gguf", tags=["gguf", "vision", "en", "license:apache-2.0", "region:us", "endpoints_compatible"])
     hf.add("org/Plain-GGUF", {"P-Q4_K_M.gguf": 3.0}, pipeline_tag="summarization")
-    hf.add("org/Whisper", {"model.safetensors": 3.1, "config.json": 0}, pipeline_tag="automatic-speech-recognition",
-           library="transformers")
-    hf.add("org/Whisper-tiny", {"model.safetensors": 0.15}, pipeline_tag="automatic-speech-recognition")
+    hf.add("org/Whisper-small", {"config.json": 0.001, "tokenizer.json": 0.002, "model.safetensors": 0.97,
+                                 "pytorch_model.bin": 0.97, "tf_model.h5": 0.97, "flax_model.msgpack": 0.97},
+           pipeline_tag="automatic-speech-recognition", library="transformers", tags=["audio", "whisper", "en"])
+    hf.add("org/LLM-bf16", {"config.json": 0, "model-00001.safetensors": 8, "model-00002.safetensors": 8},
+           pipeline_tag="text-generation", library="transformers")
+    hf.add("org/Custom-code", {"config.json": 0, "model.safetensors": 1.0}, pipeline_tag="feature-extraction")
+    hf.jsons[("org/Custom-code", "config.json")] = {"auto_map": {"AutoModel": "modeling.Custom"}}
+    hf.add("org/Noisy", {"config.json": 0, "model.safetensors": 0.2}, pipeline_tag="automatic-speech-recognition",
+           library="transformers", tags=["transformers", "pytorch", "jax", "safetensors", "whisper", "audio", "hf-asr-leaderboard",
+                                         "haw", "yue", "vit", "model-index", "endpoints_compatible", "region:us"])
+    hf.add("org/Mesh", {"model.safetensors": 0.15}, pipeline_tag="image-to-3d")
     hf.add("org/Styled", {"style.safetensors": 0.2}, pipeline_tag="text-to-image", tags=["lora"])
-    hf.add("org/LLM-bf16", {"model-00001.safetensors": 8, "model-00002.safetensors": 8}, pipeline_tag="text-generation")
     hf.add("org/Futuristic", {"model.bin": 8}, pipeline_tag="smell-to-text")
     async with app.router.lifespan_context(app), _client(app) as c:
         async def ins(repo):
             return (await c.post("/api/hf/inspect", json={"repo_id": repo})).json()
 
-        vis, plain, asr, llm, fut, tiny, styled = [await ins(r) for r in (
-            "org/Vision-GGUF", "org/Plain-GGUF", "org/Whisper", "org/LLM-bf16", "org/Futuristic",
-            "org/Whisper-tiny", "org/Styled")]
+        vis, plain, asr, llm, code, mesh, styled, fut, noisy = [await ins(r) for r in (
+            "org/Vision-GGUF", "org/Plain-GGUF", "org/Whisper-small", "org/LLM-bf16", "org/Custom-code",
+            "org/Mesh", "org/Styled", "org/Futuristic", "org/Noisy")]
     assert vis["hf_task"] == "image-text-to-text" and vis["runnable"] is True and vis["hf_domain"] == "multimodal"
     s = vis["suggestion"]
     assert s["task"] == "image-text-to-text"
     assert s["tags"] == ["gguf", "vision"]  # library/extra tags kept; en, license:, region:, noise dropped
     # a Hub category this runner doesn't cover falls back to the runner's own default task
     assert plain["suggestion"]["task"] == "text-generation"
-    assert asr["kind"] == "unsupported" and asr["runnable"] is False and asr["hf_domain_label"] == "Audio"
-    assert any("no runner for that category yet" in n and "Automatic Speech Recognition" in n for n in asr["notes"])
-    assert llm["kind"] == "unsupported" and any("-GGUF" in n for n in llm["notes"])
-    # a small speech model is not mistaken for a LoRA; a repo the Hub tags as lora still is one
-    assert tiny["kind"] == "unsupported" and tiny["hf_task"] == "automatic-speech-recognition"
+
+    # a plain transformers repo in a pipeline category is runnable by the generic runner
+    a = asr["suggestion"]
+    assert asr["kind"] == "model" and a["adapter"] == "transformers_pipeline" and a["modality"] == "task_pipeline"
+    assert a["task"] == "automatic-speech-recognition" and {"audio", "whisper"} <= set(a["tags"])
+    assert "*.safetensors" in a["source"]["allow_patterns"] and "*.bin" not in a["source"]["allow_patterns"]
+    assert a["estimated_disk_gb"] == pytest.approx(0.973, abs=0.01)  # one weight format, not four copies
+    assert a["gpu"] == "T4" and a["runtime_args"]["trust_remote_code"] is False
+    assert any("audio file" in n for n in asr["notes"])
+    big = llm["suggestion"]
+    assert big["runtime_args"]["device_map"] is True and big["gpu"] == "L4"
+    assert any("device_map" in n for n in llm["notes"]) and big["defaults"] == {"max_new_tokens": 256}
+    assert any("own Python code" in n for n in code["notes"])  # remote code is flagged, never switched on
+
+    # a suggestion must pass validation as it is: no pattern that matches nothing
+    for suggestion in (a, big, noisy["suggestion"]):
+        async with app.router.lifespan_context(app), _client(app) as c:
+            res = (await c.post("/api/models/validate", json={"config": suggestion})).json()
+        assert res["ok"], (suggestion["id"], res["errors"])
+    assert a["source"]["allow_patterns"] == ["*.json", "*.safetensors"]  # no .txt/.model/.tiktoken in that repo
+
+    # packaging, leaderboard and language-code tags are dropped; what the model is stays
+    assert noisy["suggestion"]["tags"] == ["whisper", "audio", "vit"]
+
+    # unsupported categories are explained; a small non-LoRA repo is not mistaken for a LoRA
+    assert mesh["kind"] == "unsupported" and mesh["runnable"] is False and mesh["hf_domain_label"] == "Computer vision"
+    assert any("no runner for that category yet" in n and "Image-to-3D" in n for n in mesh["notes"])
     assert styled["kind"] == "lora"
     assert fut["hf_task_label"] == "Smell to text" and any("newer than this Lumen Bench" in n for n in fut["notes"])

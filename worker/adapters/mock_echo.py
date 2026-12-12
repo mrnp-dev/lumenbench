@@ -51,9 +51,29 @@ class MockEchoAdapter(BaseModelAdapter):
         self._loaded = True
         self._model_id = model_cfg["id"]
         self._video = model_cfg.get("modality") == "image_to_video"
+        self._task = model_cfg.get("task")
 
     async def infer(self, payload: dict[str, Any]) -> AsyncIterator[dict[str, Any]]:
         self._cancelled = False
+        if "inputs" in payload:  # /infer/task: a Hugging Face task model
+            attachments = payload.get("inputs") or []
+            yield {"type": "progress", "step": 1, "total_steps": 1, "percent": 100}
+            if self._task in ("text-to-speech", "text-to-audio"):
+                import struct
+                import wave
+
+                buf = io.BytesIO()
+                with wave.open(buf, "wb") as w:
+                    w.setnchannels(1)
+                    w.setsampwidth(2)
+                    w.setframerate(8000)
+                    w.writeframes(struct.pack("<800h", *([0] * 800)))
+                yield {"type": "audio", "data_b64": base64.b64encode(buf.getvalue()).decode("ascii"),
+                       "mime_type": "audio/wav", "sampling_rate": 8000}
+            reply = f"Mock {self._task} ({self._model_id}): {payload.get('prompt', '')} [{len(attachments)} attachment(s)]"
+            yield {"type": "token", "text": reply}
+            yield {"type": "done", "text": reply}
+            return
         if "prompt" in payload:
             steps = int((payload.get("params") or {}).get("num_inference_steps", 4))
             steps = max(1, min(steps, 5))

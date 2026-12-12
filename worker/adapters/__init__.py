@@ -18,6 +18,10 @@ def create_adapter(adapter_id: str) -> BaseModelAdapter:
         from worker.adapters.llama_server import LlamaServerAdapter
 
         return LlamaServerAdapter()
+    if adapter_id == "transformers_pipeline":
+        from worker.adapters.transformers_pipeline import TransformersPipelineAdapter
+
+        return TransformersPipelineAdapter()
     if adapter_id == "mock_echo":
         from worker.adapters.mock_echo import MockEchoAdapter
 

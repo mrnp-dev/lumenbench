@@ -83,16 +83,60 @@ _TASKS: list[tuple[str, str, str]] = [
 TASKS: dict[str, dict[str, str]] = {tid: {"id": tid, "label": label, "domain": dom} for tid, label, dom in _TASKS}
 DOMAIN_LABELS: dict[str, str] = {d["id"]: d["label"] for d in DOMAINS}
 
-# task -> (adapter, modality): what Lumen Bench can actually run today.
-RUNNERS: dict[str, tuple[str, str]] = {
-    "text-generation": ("llama_server", "text_chat"),
-    "image-text-to-text": ("llama_server", "multimodal_chat"),
-    "video-text-to-text": ("llama_server", "multimodal_chat"),
-    "image-to-image": ("qwen_image_edit", "image_edit"),
-    "image-text-to-image": ("qwen_image_edit", "image_edit"),
-    "image-to-video": ("wan_i2v", "image_to_video"),
-    "image-text-to-video": ("wan_i2v", "image_to_video"),
+# What the generic `transformers_pipeline` runner needs and produces per category. Keep in step with
+# `worker/pipeline_tasks.py` (a test compares the two): inputs are attachments, needs_prompt says whether
+# text is required on top of them.
+PIPELINE_TASKS: dict[str, dict[str, Any]] = {
+    "text-generation": {"inputs": [], "needs_prompt": True, "outputs": ["text"], "hint": "Write a prompt"},
+    "summarization": {"inputs": [], "needs_prompt": True, "outputs": ["text"], "hint": "Paste the text to summarize"},
+    "translation": {"inputs": [], "needs_prompt": True, "outputs": ["text"], "hint": "Text to translate"},
+    "fill-mask": {"inputs": [], "needs_prompt": True, "outputs": ["text"],
+                  "hint": "Text containing the model's mask token, e.g. Paris is the [MASK] of France"},
+    "text-classification": {"inputs": [], "needs_prompt": True, "outputs": ["text"], "hint": "Text to classify"},
+    "token-classification": {"inputs": [], "needs_prompt": True, "outputs": ["text"], "hint": "Text to tag (names, places, ...)"},
+    "zero-shot-classification": {"inputs": [], "needs_prompt": True, "outputs": ["text"],
+                                 "hint": 'Text to classify; set candidate_labels in Pipeline options, e.g. ["sports", "politics"]'},
+    "question-answering": {"inputs": [], "needs_prompt": True, "outputs": ["text"],
+                           "hint": 'The question; set "context" in Pipeline options'},
+    "feature-extraction": {"inputs": [], "needs_prompt": True, "outputs": ["text"], "hint": "Text to embed"},
+    "sentence-similarity": {"inputs": [], "needs_prompt": True, "outputs": ["text"],
+                            "hint": "One sentence per line: the first is compared with each of the others"},
+    "text-to-speech": {"inputs": [], "needs_prompt": True, "outputs": ["audio"], "hint": "Text to speak"},
+    "text-to-audio": {"inputs": [], "needs_prompt": True, "outputs": ["audio"],
+                      "hint": "Describe the audio, or give the text to speak"},
+    "automatic-speech-recognition": {"inputs": ["audio"], "needs_prompt": False, "outputs": ["text"],
+                                     "hint": "Attach an audio file to transcribe"},
+    "audio-classification": {"inputs": ["audio"], "needs_prompt": False, "outputs": ["text"], "hint": "Attach an audio file"},
+    "image-classification": {"inputs": ["image"], "needs_prompt": False, "outputs": ["text"], "hint": "Attach an image"},
+    "object-detection": {"inputs": ["image"], "needs_prompt": False, "outputs": ["text", "image"], "hint": "Attach an image"},
+    "image-segmentation": {"inputs": ["image"], "needs_prompt": False, "outputs": ["text", "image"], "hint": "Attach an image"},
+    "depth-estimation": {"inputs": ["image"], "needs_prompt": False, "outputs": ["image"], "hint": "Attach an image"},
+    "image-to-text": {"inputs": ["image"], "needs_prompt": False, "outputs": ["text"], "hint": "Attach an image to caption"},
+    "zero-shot-image-classification": {"inputs": ["image"], "needs_prompt": False, "outputs": ["text"],
+                                       "hint": "Attach an image; set candidate_labels in Pipeline options"},
+    "zero-shot-object-detection": {"inputs": ["image"], "needs_prompt": False, "outputs": ["text", "image"],
+                                   "hint": "Attach an image; set candidate_labels in Pipeline options"},
+    "visual-question-answering": {"inputs": ["image"], "needs_prompt": True, "outputs": ["text"],
+                                  "hint": "Attach an image and ask a question"},
+    "document-question-answering": {"inputs": ["image"], "needs_prompt": True, "outputs": ["text"],
+                                    "hint": "Attach a document image and ask a question"},
+    "image-feature-extraction": {"inputs": ["image"], "needs_prompt": False, "outputs": ["text"], "hint": "Attach an image to embed"},
+    "image-text-to-text": {"inputs": ["image"], "needs_prompt": True, "outputs": ["text"], "hint": "Attach an image and ask about it"},
 }
+
+# task -> runners that can run it, best first: (adapter, modality). A category can have several (a GGUF
+# chat model via llama.cpp, or a safetensors one via the transformers runner).
+RUNNERS: dict[str, list[tuple[str, str]]] = {
+    "text-generation": [("llama_server", "text_chat")],
+    "image-text-to-text": [("llama_server", "multimodal_chat")],
+    "video-text-to-text": [("llama_server", "multimodal_chat")],
+    "image-to-image": [("qwen_image_edit", "image_edit")],
+    "image-text-to-image": [("qwen_image_edit", "image_edit")],
+    "image-to-video": [("wan_i2v", "image_to_video")],
+    "image-text-to-video": [("wan_i2v", "image_to_video")],
+}
+for _task in PIPELINE_TASKS:
+    RUNNERS.setdefault(_task, []).append(("transformers_pipeline", "task_pipeline"))
 
 # The task a model gets when none is set, from its modality.
 _DEFAULT_TASK_FOR_MODALITY = {
@@ -108,6 +152,7 @@ MAX_TAG_LEN = 40
 
 
 def default_task_for_modality(modality: str) -> str | None:
+    """None for `task_pipeline` models: their category decides what they do, so it must be chosen."""
     return _DEFAULT_TASK_FOR_MODALITY.get(modality)
 
 
@@ -123,9 +168,18 @@ def domain_of(task: str | None) -> str | None:
     return info["domain"] if info else None
 
 
+def runners_for(task: str | None) -> list[dict[str, str]]:
+    return [{"adapter": a, "modality": m} for a, m in RUNNERS.get(task or "", [])]
+
+
 def runner_for(task: str | None) -> dict[str, str] | None:
-    run = RUNNERS.get(task or "")
-    return {"adapter": run[0], "modality": run[1]} if run else None
+    """The preferred runner for a category, or None when nothing can run it."""
+    runs = runners_for(task)
+    return runs[0] if runs else None
+
+
+def can_run_with(task: str | None, adapter: str) -> bool:
+    return any(a == adapter for a, _ in RUNNERS.get(task or "", []))
 
 
 def normalize_tags(tags: list[str] | None) -> list[str]:
@@ -138,6 +192,14 @@ def normalize_tags(tags: list[str] | None) -> list[str]:
     return out[:MAX_TAGS]
 
 
+_KEEP_THREE_LETTER = {"vit", "gpt", "llm", "ocr", "asr", "tts", "gan", "vae", "rag"}
+# Tags that say how a repo is packaged or evaluated, not what the model is.
+_NOISE_TAGS = {
+    "transformers", "pytorch", "jax", "tf", "tensorflow", "flax", "tensorboard", "onnx", "safetensors", "openvino",
+    "model-index", "custom_code", "4-bit", "8-bit", "has_space", "text-embeddings-inference", "arxiv",
+}
+
+
 def suggest_tags(hub_tags: list[str], library: str | None, task: str | None, extra: list[str] | None = None) -> list[str]:
     """Pick the Hub tags worth keeping: library, format and capabilities; skip metadata like license:/region:."""
     picked: list[str] = []
@@ -147,7 +209,9 @@ def suggest_tags(hub_tags: list[str], library: str | None, task: str | None, ext
             continue
         if re.fullmatch(r"[a-z]{2}(-[a-z]{2,4})?", t) and t != "rl":
             continue  # two-letter language codes such as "en", "zh", "pt-br"
-        if t.startswith(("endpoints_compatible", "autotrain", "text-generation-inference", "safetensors", "region")):
+        if re.fullmatch(r"[a-z]{3}", t) and t not in _KEEP_THREE_LETTER:
+            continue  # three-letter language codes such as "haw" (a Whisper repo lists ~100)
+        if t in _NOISE_TAGS or t.startswith(("endpoints_compatible", "autotrain", "text-generation-inference", "region", "hf-")):
             continue
         if t not in picked:
             picked.append(t)
@@ -158,7 +222,12 @@ def category_catalog() -> dict[str, Any]:
     """Everything the UI and agents need: domains, every Hub task, and which ones can run."""
     tasks = []
     for t in TASKS.values():
-        tasks.append({**t, "runner": runner_for(t["id"])})
+        tasks.append({
+            **t,
+            "runner": runner_for(t["id"]),
+            "runners": runners_for(t["id"]),
+            "io": PIPELINE_TASKS.get(t["id"]),
+        })
     return {
         "domains": DOMAINS,
         "tasks": tasks,
