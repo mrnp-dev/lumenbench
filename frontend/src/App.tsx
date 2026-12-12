@@ -7,7 +7,7 @@ import { ChatThread } from "./components/ChatThread";
 import { Composer } from "./components/Composer";
 import { DriveAuthModal } from "./components/DriveAuthModal";
 import { DriveCacheModal } from "./components/DriveCacheModal";
-import { GetStartedModal, hasSeenGuide } from "./components/GetStartedModal";
+import { ProductTour, hasSeenGuide } from "./components/ProductTour";
 import { LogsDrawer } from "./components/LogsDrawer";
 import { ParamsDrawer } from "./components/ParamsDrawer";
 import { RuntimeBar } from "./components/RuntimeBar";
@@ -115,6 +115,12 @@ export function App() {
   const [showSettings, setShowSettings] = useState(false);
   const [showGuide, setShowGuide] = useState(false);
   const guideChecked = useRef(false);
+  /** The tour points at the chat screen and the sidebar, so make sure both are showing. */
+  const openGuide = () => {
+    setView("chat");
+    setSidebarOpen(true);
+    setShowGuide(true);
+  };
   const [showLogs, setShowLogs] = useState(false);
   const [showParams, setShowParams] = useState(false);
   const [view, setView] = useState<"chat" | "artifacts">("chat");
@@ -181,7 +187,11 @@ export function App() {
     setPolicy(mRes.policy);
     if (!guideChecked.current) {
       guideChecked.current = true;
-      if (mRes.models.length === 0 && !hasSeenGuide()) setShowGuide(true);
+      if (mRes.models.length === 0 && !hasSeenGuide()) {
+        setView("chat");
+        setSidebarOpen(true);
+        setShowGuide(true);
+      }
     }
     setSettings(sRes);
     setRuntime(rtRes);
@@ -674,7 +684,7 @@ export function App() {
         }}
         onToggleLogs={() => setShowLogs((v) => !v)}
         onOpenSettings={() => setShowSettings(true)}
-        onOpenGuide={() => setShowGuide(true)}
+        onOpenGuide={openGuide}
       />
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -766,7 +776,7 @@ export function App() {
           <main className="flex min-w-0 flex-1 flex-col">
             <ChatThread
               onAddModel={openAddModel}
-              onOpenGuide={() => setShowGuide(true)}
+              onOpenGuide={openGuide}
               messages={messages}
               activeModel={activeModel}
               streamingText={streamingText}
@@ -851,7 +861,7 @@ export function App() {
         }
       />
 
-      <GetStartedModal
+      <ProductTour
         open={showGuide}
         hasModels={models.length > 0}
         onClose={() => setShowGuide(false)}

@@ -147,6 +147,7 @@ export function Composer({
             await upload(e.dataTransfer.files);
           }
         }}
+        data-tour="composer"
         className={`relative mx-auto max-w-3xl rounded-3xl border bg-white px-4 py-3 transition dark:bg-chatdark-elevated ${
           dragging
             ? "border-blue-500 ring-2 ring-blue-500/20"

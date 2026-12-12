@@ -21,8 +21,9 @@ supported model from Hugging Face); Lumen Bench handles provisioning, caching, t
 - **Categories and tags.** Every model has a Hugging Face category (all 52 are listed) and your own tags;
   search and filter the model menu by them. 29 categories can run today; repos in the others are
   recognised and explained instead of failing mysteriously.
-- **Guided first run.** A short in-app guide covers the Colab login, adding a model (optional), booting a GPU
-  and keeping costs down. Reopen it from the help button in the sidebar.
+- **Guided first run.** An interactive tour dims and blurs the page and highlights the real controls: the
+  model menu, adding a first model (optional), booting and stopping the GPU, compute units, the message box,
+  parameters, Artifacts and the tools. It opens on your first visit; reopen it from the help button in the sidebar.
 - **Pay only while it runs.** Opening the app costs nothing. A GPU boots on your first message (or
   **Boot GPU**) and an idle watchdog stops it after 15 minutes (configurable).
 - **One model in VRAM at a time.** Switching models on the same GPU hot-swaps inside the running VM.
@@ -56,7 +57,7 @@ bash scripts/install-cli.sh                # installs `lumenbench` into ~/.local
 lumenbench --open                          # gateway on :8100, web UI on http://127.0.0.1:5174
 ```
 
-Then follow the in-app guide (it opens on your first visit) and add your first model from the start screen.
+Then follow the in-app tour (it opens on your first visit) and add your first model from the start screen.
 
 ### Commands
 

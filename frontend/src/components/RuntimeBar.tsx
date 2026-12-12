@@ -18,6 +18,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { useLatchedAction } from "../hooks/useAsyncAction";
 import { domainOfTask, prettyTask, taskIdOf, useCategories } from "../lib/categories";
+import { onTourAction } from "../lib/tourBus";
 import type { ThemeMode } from "../hooks/useTheme";
 import type {
   ModelConfig,
@@ -107,6 +108,8 @@ export function RuntimeBar({
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
+      // Clicks on the product tour's own layer must not close a menu the tour opened.
+      if ((e.target as Element | null)?.closest?.("[data-tour-ui]")) return;
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
         setMenuOpen(false);
       }
@@ -114,6 +117,16 @@ export function RuntimeBar({
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
+
+  // The product tour opens the model menu to point at "Add a model".
+  useEffect(
+    () =>
+      onTourAction((action) => {
+        if (action === "open-model-menu") setMenuOpen(true);
+        if (action === "close-model-menu") setMenuOpen(false);
+      }),
+    [],
+  );
 
   const currentModel = models.find((m) => m.id === selectedModelId);
 
@@ -180,6 +193,7 @@ export function RuntimeBar({
         <div className="relative" ref={menuRef}>
           <button
             type="button"
+            data-tour="model-menu"
             onClick={() => setMenuOpen((v) => !v)}
             className="inline-flex items-center gap-2 rounded-xl px-3 py-1.5 text-left transition hover:bg-zinc-100 dark:hover:bg-chatdark-elevated"
           >
@@ -236,7 +250,7 @@ export function RuntimeBar({
                 </div>
               )}
               <div className="max-h-72 space-y-0.5 overflow-y-auto">
-                {visibleModels.length === 0 && (
+                {models.length > 0 && visibleModels.length === 0 && (
                   <p className="px-2.5 py-3 text-xs text-zinc-500 dark:text-zinc-400">No models match.</p>
                 )}
                 {visibleModels.map((m) => {
@@ -326,6 +340,7 @@ export function RuntimeBar({
               <div className="mt-1 border-t border-zinc-200 pt-1 dark:border-zinc-700/80">
                 <button
                   type="button"
+                  data-tour="add-model"
                   onClick={() => {
                     setMenuOpen(false);
                     onOpenAddModel();
@@ -345,6 +360,7 @@ export function RuntimeBar({
       <div className="flex items-center gap-2">
         <div
           title={session.stage_message ?? undefined}
+          data-tour="runtime-status"
           className="hidden items-center gap-2 rounded-full border border-zinc-200 bg-zinc-50 px-3 py-1 text-xs text-zinc-700 dark:border-zinc-700/80 dark:bg-chatdark-elevated dark:text-zinc-200 sm:inline-flex"
         >
           <span className={`h-2 w-2 rounded-full ${stateInfo.dot}`} />
@@ -369,6 +385,7 @@ export function RuntimeBar({
         {canBoot ? (
           <button
             type="button"
+            data-tour="gpu-button"
             onClick={() => trigger("boot", onStartGpu)}
             disabled={!selectedModelId || pendingAction === "boot"}
             className="inline-flex items-center gap-1.5 rounded-full bg-zinc-900 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-zinc-700 disabled:opacity-40 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200"
@@ -387,6 +404,7 @@ export function RuntimeBar({
         ) : (
           <button
             type="button"
+            data-tour="gpu-button"
             onClick={() => trigger("stop", onStopGpu)}
             disabled={pendingAction === "stop" || session.state === "STOPPING"}
             className="inline-flex items-center gap-1.5 rounded-full bg-rose-600 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-rose-500 disabled:opacity-70"
@@ -419,6 +437,7 @@ export function RuntimeBar({
 
         <button
           type="button"
+          data-tour="params"
           onClick={onToggleParams}
           title="Inference parameters"
           className={`rounded-full p-2 transition ${

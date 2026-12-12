@@ -94,7 +94,7 @@ interface ChatThreadProps {
   onContinueFromLastFrame?: (video: MediaAsset, prompt: string) => Promise<void>;
   /** Opens the Add model dialog (shown on the first-run screen when there are no models). */
   onAddModel?: () => void;
-  /** Opens the Get started guide (linked from the first-run screen). */
+  /** Opens the product tour (linked from the first-run screen). */
   onOpenGuide?: () => void;
   /** Upload images/videos for the inline editor; returns input assets (videos become frames). */
   onUploadFiles?: (files: File[], limit?: number) => Promise<MediaAsset[]>;

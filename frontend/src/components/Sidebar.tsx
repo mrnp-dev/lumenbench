@@ -157,6 +157,7 @@ export function Sidebar({
 
         <button
           type="button"
+          data-tour="new-chat"
           onClick={onCreate}
           title="New chat"
           className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-200/70 hover:text-zinc-900 dark:text-zinc-200 dark:hover:bg-chatdark-elevated dark:hover:text-white"
@@ -183,6 +184,7 @@ export function Sidebar({
       <div className="px-2 pb-1">
         <button
           type="button"
+          data-tour="artifacts"
           onClick={onOpenArtifacts}
           aria-current={artifactsOpen ? "page" : undefined}
           className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-[13px] font-medium transition ${
@@ -397,6 +399,7 @@ export function Sidebar({
 
         <button
           type="button"
+          data-tour="compute-units"
           disabled={isPending("usage")}
           onClick={() => run("usage", onRefreshUsage)}
           title={isPending("usage") ? "Refreshing..." : "Refresh Colab Compute Unit balance"}
@@ -420,7 +423,7 @@ export function Sidebar({
           <RefreshCw className={`h-3 w-3 text-zinc-400 ${isPending("usage") ? "animate-spin" : ""}`} />
         </button>
 
-        <div className="grid grid-cols-4 gap-1">
+        <div className="grid grid-cols-4 gap-1" data-tour="sidebar-tools">
           <button
             type="button"
             onClick={onOpenDriveCache}
