@@ -168,8 +168,27 @@ try:
 except Exception:
     pass
 PY
-  echo "[lumenbench] Ensuring all Colab VMs are stopped..."
-  colab stop --all 2>&1 || true
+  # Only this app's VMs (names start with `lumenbench-`). Never `colab stop --all`: that would also stop
+  # any other Colab sessions on the same account (other apps, notebooks you have open).
+  echo "[lumenbench] Stopping Lumen Bench's Colab VMs (other Colab sessions are left alone)..."
+  local sessions_out names
+  local pick_vms='import os
+from app.colab_manager import parse_sessions_output
+
+for s in parse_sessions_output(os.environ.get("SESSIONS_OUT", "")):
+    if s.name.startswith("lumenbench-"):
+        print(s.name)'
+  sessions_out="$(colab sessions 2>&1 || true)"
+  names="$(cd "$ROOT_DIR/backend" && SESSIONS_OUT="$sessions_out" UV_LINK_MODE=copy uv run python -c "$pick_vms" || true)"
+  if [[ -z "$names" ]]; then
+    echo "[lumenbench] No Lumen Bench VMs are running."
+  else
+    while IFS= read -r name; do
+      [[ -n "$name" ]] || continue
+      echo "[lumenbench] colab stop -s $name"
+      colab stop -s "$name" 2>&1 || true
+    done <<< "$names"
+  fi
 }
 
 cmd_test() {
