@@ -21,7 +21,7 @@ Usage:
   lumenbench dev [--open]       Same, but the gateway auto-restarts on backend code changes
                                     (any restart interrupts in-flight loads/generations)
   lumenbench status             Show local runtime status, Colab sessions & CU balance
-  lumenbench stop               Stop active runtime & all Colab sessions (0 CU/hr)
+  lumenbench stop               Stop the runtime and Lumen Bench's own Colab VMs (other sessions untouched)
   lumenbench mcp-config         Print ready-to-paste MCP setup for Claude Code, Codex, Antigravity
   lumenbench test               Run offline lint, pytest suite, and TypeScript check
   lumenbench help               Show this help message
