@@ -1,5 +1,6 @@
 import {
   ArrowUp,
+  AudioLines,
   Loader2,
   Maximize2,
   Minimize2,
@@ -9,8 +10,10 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { acceptAttribute, acceptsImages, attachmentLimit, inputNeeds, missingAttachment } from "../lib/attachments";
+import { prettyTask, taskIdOf, useCategories } from "../lib/categories";
 import type { MediaAsset, ModelConfig } from "../types";
-import { isVideoMime } from "../types";
+import { isAudioMime, isVideoMime } from "../types";
 import { VideoFrameBadge } from "./VideoFrameBadge";
 
 interface ComposerProps {
@@ -62,9 +65,19 @@ export function Composer({
     });
   }, [draft?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const supportsImages = activeModel?.capabilities.supports_images_in ?? false;
-  const maxImages = activeModel?.capabilities.max_images_in ?? 0;
+  const categories = useCategories();
+  const maxImages = attachmentLimit(activeModel);
+  const supportsAttachments = maxImages > 0;
+  const supportsImages = acceptsImages(activeModel); // pasting images only makes sense for image models
+  const needs = inputNeeds(activeModel, categories);
   const uploading = uploadingCount > 0;
+  const missing = missingAttachment(needs, attachedImages);
+  const promptMissing = needs.needsPrompt && !text.trim();
+  const blockedReason = missing
+    ? `Attach ${missing === "image" ? "an image" : "an audio file"} first`
+    : promptMissing
+      ? "Type something for this model to work on"
+      : null;
 
   // Auto-grow the textarea in collapsed mode; expanded mode uses a fixed tall height.
   useLayoutEffect(() => {
@@ -91,6 +104,7 @@ export function Composer({
   const submit = () => {
     if (isStreaming || uploading || !activeModel) return;
     if (!text.trim() && attachedImages.length === 0) return;
+    if (blockedReason) return;
     onSend(text);
     setText("");
     setExpanded(false);
@@ -113,13 +127,15 @@ export function Composer({
       ? `${activeToggles.length ? `${activeToggles.join(", ")} • ` : ""}${Number(params.num_inference_steps ?? 4)} steps • ${Number(params.num_frames ?? 81)} frames @ ${Number(params.fps ?? 16)} fps`
       : activeModel?.modality === "image_edit"
       ? `${activeToggles.length ? `${activeToggles.join(", ")} • ` : ""}${Number(params.num_inference_steps ?? 40)} steps • CFG ${Number(params.true_cfg_scale ?? 4.0)}`
+      : activeModel?.modality === "task_pipeline"
+      ? `${prettyTask(taskIdOf(activeModel), categories)} • options`
       : `Temp ${Number(params.temperature ?? 0.7).toFixed(1)} • Max ${Number(params.max_tokens ?? 2048)}`;
 
   return (
     <div className="px-4 pb-4 pt-2">
       <div
         onDragOver={(e) => {
-          if (!supportsImages) return;
+          if (!supportsAttachments) return;
           e.preventDefault();
           setDragging(true);
         }}
@@ -127,7 +143,7 @@ export function Composer({
         onDrop={async (e) => {
           e.preventDefault();
           setDragging(false);
-          if (supportsImages && e.dataTransfer.files.length > 0) {
+          if (supportsAttachments && e.dataTransfer.files.length > 0) {
             await upload(e.dataTransfer.files);
           }
         }}
@@ -158,7 +174,12 @@ export function Composer({
                 key={img.id}
                 className="group relative h-16 w-16 overflow-hidden rounded-xl border border-zinc-200 bg-zinc-50 dark:border-zinc-700 dark:bg-chatdark-sidebar"
               >
-                {isVideoMime(img.mime_type) ? (
+                {isAudioMime(img.mime_type) ? (
+                  <div className="flex h-full w-full flex-col items-center justify-center gap-0.5 text-zinc-500 dark:text-zinc-400" title="Audio file">
+                    <AudioLines className="h-5 w-5" />
+                    <span className="text-[10px]">Audio</span>
+                  </div>
+                ) : isVideoMime(img.mime_type) ? (
                   <>
                     <video src={`${img.url}#t=0.1`} muted playsInline preload="metadata" className="h-full w-full object-cover" />
                     <VideoFrameBadge compact variant="video" />
@@ -226,6 +247,8 @@ export function Composer({
           placeholder={
             !activeModel
               ? "Add a model to start chatting..."
+              : activeModel?.modality === "task_pipeline"
+              ? needs.hint ?? "Type here..."
               : activeModel?.modality === "image_edit"
               ? "Drop or paste image(s) and describe your edit..."
               : activeModel?.modality === "image_to_video"
@@ -240,12 +263,12 @@ export function Composer({
 
         <div className="mt-2 flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
-            {supportsImages && (
+            {supportsAttachments && (
               <>
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept="image/png,image/jpeg,image/webp,video/mp4,video/webm,video/quicktime"
+                  accept={acceptAttribute(activeModel)}
                   multiple
                   className="hidden"
                   onChange={async (e) => {
@@ -263,7 +286,7 @@ export function Composer({
                   title={
                     uploading
                       ? "Uploading..."
-                      : `Attach image (${attachedImages.length}/${maxImages})`
+                      : `Attach ${activeModel?.capabilities.supports_images_in ? "image" : "audio file"} (${attachedImages.length}/${maxImages})`
                   }
                   className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-zinc-200 text-zinc-600 transition hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-40 dark:border-zinc-600 dark:text-zinc-300 dark:hover:bg-zinc-700 dark:hover:text-white"
                 >
@@ -308,8 +331,8 @@ export function Composer({
               <button
                 type="button"
                 onClick={submit}
-                disabled={!activeModel || (!text.trim() && attachedImages.length === 0) || uploading}
-                title={uploading ? "Waiting for upload to finish..." : "Send message"}
+                disabled={!activeModel || (!text.trim() && attachedImages.length === 0) || uploading || blockedReason !== null}
+                title={uploading ? "Waiting for upload to finish..." : blockedReason ?? "Send message"}
                 className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-zinc-900 text-white transition hover:bg-zinc-700 disabled:bg-zinc-200 disabled:text-zinc-400 dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200 dark:disabled:bg-zinc-700 dark:disabled:text-zinc-500"
               >
                 <ArrowUp className="h-4 w-4" />

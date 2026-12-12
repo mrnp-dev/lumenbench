@@ -10,7 +10,7 @@ Lumen Bench ships with no models. Your models live in `data/registry.yaml` (crea
 - **From Hugging Face:** paste `org/model-name`. Lumen Bench reads the repo's file list (no download, no
   GPU) and suggests the model type, files to fetch (e.g. a GGUF quantization and its mmproj), size and GPU.
 - **Templates:** built-in starting points (Qwen Image Edit 4-bit, Wan 2.2 image-to-video, a small GGUF vision
-  chat model) and your own. *Save as template* stores one in `data/templates/`.
+  chat model, Whisper speech-to-text) and your own. *Save as template* stores one in `data/templates/`.
 - **Blank** config for a model type, or **Import YAML** (an exported model or a shared template).
 
 Then **Validate** (checks repos, files, name patterns, GPU policy and download size, without booting a GPU)
@@ -30,6 +30,7 @@ fills both in from the Hub. In the editor, **Category** switches the model type 
 | `llama_server` | `text_chat`, `multimodal_chat` | Any GGUF chat model via llama.cpp; add `mmproj_glob` for images |
 | `qwen_image_edit` | `image_edit` | Qwen-Image-Edit-style diffusers pipelines |
 | `wan_i2v` | `image_to_video` | Wan 2.2 I2V A14B (base repo + GGUF experts component) |
+| `transformers_pipeline` | `task_pipeline` | Speech, vision and text models via `transformers.pipeline`; set `task` to the Hugging Face category (see [CATEGORIES.md](CATEGORIES.md)) |
 
 ## By hand: `data/registry.yaml`
 

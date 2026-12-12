@@ -32,6 +32,7 @@ const FALLBACK_TASK: Record<ModelConfig["modality"], string> = {
   multimodal_chat: "image-text-to-text",
   image_edit: "image-to-image",
   image_to_video: "image-to-video",
+  task_pipeline: "text-generation", // a task model always has its own task; this is only a display fallback
 };
 
 export function defaultTaskForModality(modality: ModelConfig["modality"]): string {

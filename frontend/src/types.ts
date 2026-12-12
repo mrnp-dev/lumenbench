@@ -36,8 +36,16 @@ export interface LoraConfig {
 
 export const isVideoMime = (mime: string | null | undefined): boolean => Boolean(mime && mime.startsWith("video/"));
 
+export const isAudioMime = (mime: string | null | undefined): boolean => Boolean(mime && mime.startsWith("audio/"));
+
 export const mediaExt = (mime: string | null | undefined): string => {
   if (mime === "video/mp4") return "mp4";
+  if (mime === "audio/wav") return "wav";
+  if (mime === "audio/mpeg") return "mp3";
+  if (mime === "audio/flac") return "flac";
+  if (mime === "audio/ogg") return "ogg";
+  if (mime === "audio/mp4") return "m4a";
+  if (mime === "audio/webm") return "webm";
   if (mime === "image/jpeg") return "jpg";
   if (mime === "image/webp") return "webp";
   return "png";
@@ -68,6 +76,8 @@ export interface ModelCapabilities {
   /** The model watches uploaded videos itself; otherwise videos are attached as their last frame. */
   supports_video_in?: boolean;
   supports_images_out: boolean;
+  supports_audio_in?: boolean;
+  supports_audio_out?: boolean;
   supports_system_prompt: boolean;
 }
 
@@ -76,7 +86,7 @@ export interface ModelConfig {
   name: string;
   description: string;
   adapter: string;
-  modality: "image_edit" | "image_to_video" | "multimodal_chat" | "text_chat";
+  modality: "image_edit" | "image_to_video" | "multimodal_chat" | "text_chat" | "task_pipeline";
   /** Hugging Face category (pipeline tag), e.g. "text-generation". */
   task?: string | null;
   tags?: string[];
@@ -357,6 +367,10 @@ export interface CategoryTask {
   domain: string;
   /** Present when Lumen Bench can run this category today. */
   runner: { adapter: string; modality: ModelConfig["modality"] } | null;
+  /** Every runner that can run it, best first (e.g. GGUF via llama.cpp, or safetensors via transformers). */
+  runners: { adapter: string; modality: ModelConfig["modality"] }[];
+  /** What a transformers-pipeline model of this category takes and returns (null for other runners). */
+  io: { inputs: ("image" | "audio")[]; needs_prompt: boolean; outputs: string[]; hint: string } | null;
 }
 
 export interface CategoryCatalog {

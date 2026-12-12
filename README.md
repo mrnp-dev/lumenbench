@@ -14,9 +14,12 @@ supported model from Hugging Face); Lumen Bench handles provisioning, caching, t
 
 - **Bring your own models.** Ships empty. Add models in the app (from a Hugging Face repo or a
   template), with your AI agent (MCP), or in `data/registry.yaml`. Supported families: Qwen-Image-Edit-style diffusers pipelines (image
-  edit), Wan 2.2 image-to-video, and GGUF chat models via `llama.cpp` (including image/video input).
+  edit), Wan 2.2 image-to-video, GGUF chat models via `llama.cpp` (including image/video input), and a
+  generic Hugging Face runner for 24 categories (speech recognition and synthesis, classification,
+  detection, segmentation, depth, captioning, summarization, translation, embeddings, document and visual
+  question answering, safetensors text models).
 - **Categories and tags.** Every model has a Hugging Face category (all 52 are listed) and your own tags;
-  search and filter the model menu by them. Repos in a category Lumen Bench can't run yet are
+  search and filter the model menu by them. 29 categories can run today; repos in the others are
   recognised and explained instead of failing mysteriously.
 - **Guided first run.** A short in-app guide covers the Colab login, adding a model (optional), booting a GPU
   and keeping costs down. Reopen it from the help button in the sidebar.

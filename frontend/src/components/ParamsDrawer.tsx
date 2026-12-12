@@ -1,5 +1,6 @@
 import { Check, Dices, Loader2, RotateCcw, Save, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { taskIdOf } from "../lib/categories";
 import type { ModelConfig } from "../types";
 
 interface ParamsDrawerProps {
@@ -15,6 +16,172 @@ interface ParamsDrawerProps {
 }
 
 const isOn = (v: unknown) => v === true || v === "true" || v === 1;
+
+const fieldCls =
+  "mt-1 w-full rounded-xl border border-zinc-200 bg-white px-2.5 py-1.5 text-zinc-900 outline-none focus:border-zinc-400 dark:border-zinc-700 dark:bg-chatdark-bg dark:text-zinc-100";
+
+const GENERATION_TASKS = new Set(["text-generation", "summarization", "translation", "image-to-text", "image-text-to-text", "text-to-audio"]);
+const LABEL_TASKS = new Set(["zero-shot-classification", "zero-shot-image-classification", "zero-shot-object-detection"]);
+const TOP_K_TASKS = new Set(["text-classification", "image-classification", "audio-classification", "fill-mask"]);
+const THRESHOLD_TASKS = new Set(["object-detection", "zero-shot-object-detection", "image-segmentation"]);
+
+/** Options for a Hugging Face task model. Only the ones its category reads are shown. */
+function TaskParams({
+  task,
+  params,
+  setVal,
+}: {
+  task: string;
+  params: Record<string, unknown>;
+  setVal: (key: string, value: unknown) => void;
+}) {
+  const [advanced, setAdvanced] = useState<string | null>(null);
+  const [advancedError, setAdvancedError] = useState<string | null>(null);
+  const rawAdvanced = params.pipeline_kwargs ? JSON.stringify(params.pipeline_kwargs, null, 2) : "";
+  const labelsText = Array.isArray(params.candidate_labels)
+    ? (params.candidate_labels as unknown[]).join(", ")
+    : String(params.candidate_labels ?? "");
+  const text = (key: string, label: string, placeholder?: string) => (
+    <div>
+      <label className="block text-zinc-700 dark:text-zinc-300">{label}</label>
+      <input
+        value={String(params[key] ?? "")}
+        placeholder={placeholder}
+        onChange={(e) => setVal(key, e.target.value)}
+        className={fieldCls}
+      />
+    </div>
+  );
+  const number = (key: string, label: string, fallback: number, step = 1) => (
+    <div>
+      <label className="block text-zinc-700 dark:text-zinc-300">{label}</label>
+      <input
+        type="number"
+        step={step}
+        value={params[key] === undefined || params[key] === null ? "" : Number(params[key])}
+        placeholder={String(fallback)}
+        onChange={(e) => setVal(key, e.target.value === "" ? null : Number(e.target.value))}
+        className={`${fieldCls} font-mono`}
+      />
+    </div>
+  );
+  return (
+    <>
+      <p className="text-[11px] text-zinc-400 dark:text-zinc-500">
+        Options for <span className="font-mono">{task}</span> models. Anything you leave empty uses the model&apos;s own default.
+      </p>
+      {GENERATION_TASKS.has(task) && (
+        <>
+          {number("max_new_tokens", "Max new tokens", 256)}
+          <label className="flex items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-chatdark-bg">
+            <span className="text-zinc-700 dark:text-zinc-300">Sampling (more varied output)</span>
+            <input
+              type="checkbox"
+              checked={isOn(params.do_sample)}
+              onChange={(e) => setVal("do_sample", e.target.checked)}
+              className="h-4 w-4 accent-zinc-900 dark:accent-white"
+            />
+          </label>
+          {isOn(params.do_sample) && (
+            <>
+              {number("temperature", "Temperature", 0.7, 0.1)}
+              {number("top_p", "Top-p", 0.9, 0.05)}
+            </>
+          )}
+        </>
+      )}
+      {LABEL_TASKS.has(task) && text("candidate_labels", "Candidate labels (comma separated)", "cat, dog, bird")}
+      {task === "zero-shot-classification" && (
+        <label className="flex items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-chatdark-bg">
+          <span className="text-zinc-700 dark:text-zinc-300">Several labels can be true</span>
+          <input
+            type="checkbox"
+            checked={isOn(params.multi_label)}
+            onChange={(e) => setVal("multi_label", e.target.checked)}
+            className="h-4 w-4 accent-zinc-900 dark:accent-white"
+          />
+        </label>
+      )}
+      {task === "question-answering" && (
+        <div>
+          <label className="block text-zinc-700 dark:text-zinc-300">Context passage</label>
+          <textarea
+            rows={5}
+            value={String(params.context ?? "")}
+            placeholder="The text the answer should come from"
+            onChange={(e) => setVal("context", e.target.value)}
+            className={fieldCls}
+          />
+        </div>
+      )}
+      {TOP_K_TASKS.has(task) && number("top_k", "Results to show", 5)}
+      {THRESHOLD_TASKS.has(task) && number("threshold", "Minimum score (0-1)", 0.5, 0.05)}
+      {task === "translation" && (
+        <>
+          {text("src_lang", "Source language code", "en")}
+          {text("tgt_lang", "Target language code", "fr")}
+          <p className="text-[11px] text-zinc-400 dark:text-zinc-500">Only multilingual models (NLLB, M2M, mBART) read these.</p>
+        </>
+      )}
+      {task === "automatic-speech-recognition" && (
+        <>
+          {text("language", "Spoken language (Whisper)", "english")}
+          <div>
+            <label className="block text-zinc-700 dark:text-zinc-300">Mode (Whisper)</label>
+            <select
+              value={String(params.task_mode ?? "")}
+              onChange={(e) => setVal("task_mode", e.target.value || null)}
+              className={fieldCls}
+            >
+              <option value="">Default</option>
+              <option value="transcribe">Transcribe</option>
+              <option value="translate">Translate to English</option>
+            </select>
+          </div>
+          <label className="flex items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-white px-3 py-2 dark:border-zinc-700 dark:bg-chatdark-bg">
+            <span className="text-zinc-700 dark:text-zinc-300">Timestamps</span>
+            <input
+              type="checkbox"
+              checked={isOn(params.return_timestamps)}
+              onChange={(e) => setVal("return_timestamps", e.target.checked)}
+              className="h-4 w-4 accent-zinc-900 dark:accent-white"
+            />
+          </label>
+        </>
+      )}
+      <div>
+        <label className="block text-zinc-700 dark:text-zinc-300">Advanced pipeline options (JSON)</label>
+        <textarea
+          rows={4}
+          value={advanced ?? rawAdvanced}
+          placeholder='{"repetition_penalty": 1.1}'
+          onChange={(e) => setAdvanced(e.target.value)}
+          onBlur={() => {
+            if (advanced === null) return;
+            if (advanced.trim() === "") {
+              setVal("pipeline_kwargs", null);
+              setAdvanced(null);
+              setAdvancedError(null);
+              return;
+            }
+            try {
+              const parsed = JSON.parse(advanced);
+              if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Must be an object");
+              setVal("pipeline_kwargs", parsed);
+              setAdvanced(null);
+              setAdvancedError(null);
+            } catch {
+              setAdvancedError("Not a valid JSON object");
+            }
+          }}
+          className={`${fieldCls} font-mono`}
+        />
+        {advancedError && <p className="mt-1 text-[11px] text-rose-500">{advancedError}</p>}
+        <p className="mt-1 text-[11px] text-zinc-400 dark:text-zinc-500">Passed straight to the transformers pipeline call.</p>
+      </div>
+    </>
+  );
+}
 
 export function ParamsDrawer({
   model,
@@ -109,7 +276,9 @@ export function ParamsDrawer({
       </div>
 
       <div className="mt-4 flex-1 space-y-4 overflow-y-auto pr-1 text-xs">
-        {model.modality === "image_edit" || isVideo ? (
+        {model.modality === "task_pipeline" ? (
+          <TaskParams task={taskIdOf(model)} params={params} setVal={setVal} />
+        ) : model.modality === "image_edit" || isVideo ? (
           <>
             {toggleLoras.map((lora) => {
               const on = Boolean(params[lora.toggle_param as string]);

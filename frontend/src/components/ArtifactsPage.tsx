@@ -1,6 +1,7 @@
 import {
   ArrowLeft,
   ArrowRightCircle,
+  AudioLines,
   Check,
   Copy,
   Download,
@@ -19,7 +20,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { api } from "../api";
 import { usePending } from "../hooks/useAsyncAction";
 import type { Artifact, ArtifactCategory, ModelConfig } from "../types";
-import { isVideoMime } from "../types";
+import { isAudioMime, isVideoMime } from "../types";
 
 interface ArtifactsPageProps {
   models: ModelConfig[];
@@ -399,7 +400,12 @@ export function ArtifactsPage({
                         }}
                         className="group relative aspect-square overflow-hidden rounded-2xl border border-zinc-200 bg-zinc-100 text-left transition hover:border-zinc-400 focus:outline-none focus:ring-2 focus:ring-zinc-400 dark:border-zinc-800 dark:bg-chatdark-sidebar dark:hover:border-zinc-600"
                       >
-                        {isVideoMime(a.mime_type) ? (
+                        {isAudioMime(a.mime_type) ? (
+                          <div className="flex h-full w-full flex-col items-center justify-center gap-1 text-zinc-500 transition group-hover:scale-[1.02] dark:text-zinc-400">
+                            <AudioLines className="h-8 w-8" />
+                            <span className="text-[11px] font-medium">Audio</span>
+                          </div>
+                        ) : isVideoMime(a.mime_type) ? (
                           <>
                             <video
                               src={`${a.url}#t=0.1`}
@@ -475,7 +481,9 @@ export function ArtifactsPage({
             className="flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-zinc-700/60 bg-white shadow-2xl dark:bg-chatdark-elevated md:flex-row"
           >
             <div className="flex min-h-0 flex-1 items-center justify-center bg-zinc-950 p-3">
-              {isVideoMime(selected.mime_type) ? (
+              {isAudioMime(selected.mime_type) ? (
+                <audio key={selected.id} src={selected.url} controls autoPlay className="w-full max-w-md" />
+              ) : isVideoMime(selected.mime_type) ? (
                 <video
                   key={selected.id}
                   src={selected.url}

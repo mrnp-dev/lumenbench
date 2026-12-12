@@ -29,6 +29,7 @@ import type {
   RuntimeStatus,
   VMMode,
 } from "./types";
+import { attachmentLimit } from "./lib/attachments";
 import { extractLastFrame } from "./lib/videoFrames";
 
 const isVideoFile = (file: File) => file.type.startsWith("video/") || /\.(mp4|m4v|mov|webm)$/i.test(file.name);
@@ -398,7 +399,7 @@ export function App() {
   };
 
   const handleUploadFiles = async (files: FileList | File[]) => {
-    const max = activeModel?.capabilities.max_images_in ?? 4;
+    const max = activeModel ? attachmentLimit(activeModel) : 4;
     const assets = await uploadFilesAsAssets(files, Math.max(0, max - attachedImages.length));
     if (assets.length) setAttachedImages((prev) => [...prev, ...assets]);
   };

@@ -80,7 +80,7 @@ function blankConfig(spec: AdapterSpec, policy: RegistryPolicy | null): Config {
     description: "",
     adapter: spec.id,
     modality: spec.modalities[0],
-    task: defaultTaskForModality(spec.modalities[0]),
+    task: spec.modalities[0] === "task_pipeline" ? "automatic-speech-recognition" : defaultTaskForModality(spec.modalities[0]),
     tags: [],
     gpu: allowed.includes(spec.default_gpu) ? spec.default_gpu : allowed[0],
     fallback_gpus: [],
@@ -252,12 +252,12 @@ function CategoryField({
           tasksByDomain(catalog).map((d) => (
             <optgroup key={d.id} label={d.label}>
               {d.tasks.map((t) => {
-                const wrongType = editing && t.runner !== null && t.runner.adapter !== adapter;
-                const disabled = t.runner === null || wrongType;
+                const wrongType = editing && t.runners.length > 0 && !t.runners.some((r) => r.adapter === adapter);
+                const disabled = t.runners.length === 0 || wrongType;
                 return (
                   <option key={t.id} value={t.id} disabled={disabled && t.id !== value}>
                     {t.label}
-                    {t.runner === null ? " (no runner yet)" : wrongType ? " (different model type)" : ""}
+                    {t.runners.length === 0 ? " (no runner yet)" : wrongType ? " (different model type)" : ""}
                   </option>
                 );
               })}
@@ -429,9 +429,11 @@ export function ModelEditor({ open, mode, initial, policy, onClose, onSaved }: M
 
   /** Choosing a category that a different model type runs switches the type (new models only). */
   const pickCategory = (taskId: string) => {
-    const runner = categories?.tasks.find((t) => t.id === taskId)?.runner;
+    const runners = categories?.tasks.find((t) => t.id === taskId)?.runners ?? [];
     setValidation(null);
-    if (!runner || !catalog) return;
+    if (!runners.length || !catalog) return;
+    // Keep the current model type when it can run the category; otherwise use the preferred runner.
+    const runner = runners.find((r) => r.adapter === config.adapter) ?? runners[0];
     const target = catalog.adapters[runner.adapter];
     if (!target) return;
     if (runner.adapter === config.adapter) {

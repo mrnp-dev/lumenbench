@@ -1,6 +1,7 @@
 import {
   ArrowDown,
   ArrowRightCircle,
+  AudioLines,
   Check,
   Copy,
   Download,
@@ -19,7 +20,8 @@ import remarkGfm from "remark-gfm";
 import { prettyTask, taskIdOf, useCategories } from "../lib/categories";
 import type { MediaAsset, Message, ModelConfig } from "../types";
 import { VideoFrameBadge } from "./VideoFrameBadge";
-import { isVideoMime, mediaExt } from "../types";
+import { isAudioMime, isVideoMime, mediaExt } from "../types";
+import { attachmentLimit, inputNeeds } from "../lib/attachments";
 
 async function copyToClipboard(text: string): Promise<void> {
   if (navigator.clipboard && window.isSecureContext) {
@@ -182,7 +184,12 @@ function EditBox({
               key={asset.id}
               className="group relative h-16 w-16 overflow-hidden rounded-xl border border-zinc-200 dark:border-zinc-700"
             >
-              {isVideoMime(asset.mime_type) ? (
+              {isAudioMime(asset.mime_type) ? (
+                <div className="flex h-full w-full flex-col items-center justify-center gap-0.5 text-zinc-500 dark:text-zinc-400" title="Audio file">
+                  <AudioLines className="h-5 w-5" />
+                  <span className="text-[10px]">Audio</span>
+                </div>
+              ) : isVideoMime(asset.mime_type) ? (
                 <>
                   <video src={`${asset.url}#t=0.1`} muted playsInline preload="metadata" className="h-full w-full object-cover" />
                   <VideoFrameBadge compact variant="video" />
@@ -327,7 +334,7 @@ export function ChatThread({
   const [lightboxVideo, setLightboxVideo] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const requiresImage = activeModel?.modality === "image_edit" || activeModel?.modality === "image_to_video";
+  const requiresImage = inputNeeds(activeModel, categories).required.length > 0;
   const isPersisted = (id: string) => !id.startsWith("tmp_");
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [showJump, setShowJump] = useState(false);
@@ -469,7 +476,7 @@ export function ChatThread({
                     initialText={msg.content}
                     initialMedia={msg.media}
                     requiresImage={requiresImage}
-                    maxMedia={activeModel?.capabilities.supports_images_in ? activeModel.capabilities.max_images_in : 0}
+                    maxMedia={attachmentLimit(activeModel)}
                     onUploadFiles={onUploadFiles}
                     onCancel={() => setEditingId(null)}
                     onSubmit={(text, media) => {
@@ -488,7 +495,10 @@ export function ChatThread({
                   <div className="max-w-[82%] rounded-3xl bg-zinc-100 px-4 py-3 text-zinc-900 dark:bg-chatdark-elevated dark:text-zinc-100">
                     {msg.media.length > 0 && (
                       <div className="mb-2.5 flex flex-wrap gap-2">
-                        {msg.media.map((asset) => (
+                        {msg.media.map((asset) =>
+                          isAudioMime(asset.mime_type) ? (
+                            <audio key={asset.id} src={asset.url} controls preload="metadata" className="h-10 max-w-full" />
+                          ) : (
                           <button
                             key={asset.id}
                             type="button"
@@ -526,7 +536,8 @@ export function ChatThread({
                               </>
                             )}
                           </button>
-                        ))}
+                          ),
+                        )}
                       </div>
                     )}
                     {msg.content && (
@@ -578,7 +589,9 @@ export function ChatThread({
                           key={asset.id}
                           className="overflow-hidden rounded-2xl border border-zinc-200 bg-zinc-50 dark:border-zinc-700/80 dark:bg-chatdark-sidebar"
                         >
-                          {isVideoMime(asset.mime_type) ? (
+                          {isAudioMime(asset.mime_type) ? (
+                            <audio src={asset.url} controls preload="metadata" className="m-3 block w-72 max-w-full" />
+                          ) : isVideoMime(asset.mime_type) ? (
                             <video
                               src={asset.url}
                               controls
@@ -600,7 +613,11 @@ export function ChatThread({
                           )}
                           <div className="flex items-center justify-between gap-2 border-t border-zinc-200 px-3 py-2 text-xs dark:border-zinc-800">
                             <span className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
-                              {asset.width && asset.height ? `${asset.width}×${asset.height}` : "image"}
+                              {isAudioMime(asset.mime_type)
+                                ? "audio"
+                                : asset.width && asset.height
+                                  ? `${asset.width}×${asset.height}`
+                                  : "image"}
                               {isVideoMime(asset.mime_type) ? " • video" : ""}
                             </span>
                             <div className="flex items-center gap-1.5">
@@ -620,7 +637,7 @@ export function ChatThread({
                                   {continuingId === asset.id ? "Grabbing last frame..." : "Continue from last frame"}
                                 </button>
                               )}
-                              {asset.role === "output" && !isVideoMime(asset.mime_type) && (
+                              {asset.role === "output" && !isVideoMime(asset.mime_type) && !isAudioMime(asset.mime_type) && (
                                 <button
                                   type="button"
                                   onClick={() => onUseImageAsInput(asset)}
@@ -633,7 +650,13 @@ export function ChatThread({
                               <a
                                 href={asset.url}
                                 download={`${asset.id}.${mediaExt(asset.mime_type)}`}
-                                title={isVideoMime(asset.mime_type) ? "Download video" : "Download image"}
+                                title={
+                                  isAudioMime(asset.mime_type)
+                                    ? "Download audio"
+                                    : isVideoMime(asset.mime_type)
+                                      ? "Download video"
+                                      : "Download image"
+                                }
                                 className="rounded-full p-1 text-zinc-500 hover:bg-zinc-200 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-chatdark-elevated dark:hover:text-white"
                               >
                                 <Download className="h-3.5 w-3.5" />

@@ -42,7 +42,7 @@ below is JSON unless noted. This is what the web UI and the MCP server use.
 | GET / PATCH / DELETE | `/api/conversations/{id}` | Read (with messages) / rename or change model / delete |
 | POST | `/api/conversations/{id}/messages` | Send a message → **SSE** stream (below) |
 | POST | `/api/conversations/{id}/cancel` | Cancel the running generation |
-| POST | `/api/media/upload` | Multipart image (PNG/JPEG/WEBP) or video (MP4/MOV/WebM); optional `width`, `height`, `source_video_id` |
+| POST | `/api/media/upload` | Multipart image (PNG/JPEG/WEBP), video (MP4/MOV/WebM) or audio (WAV/MP3/FLAC/OGG/M4A/WebM, up to 100 MB); optional `width`, `height`, `source_video_id` |
 | GET | `/api/media` | Artifacts with origin metadata (`role`, `conversation_id`, `model_id` filters) |
 | GET / DELETE | `/api/media/{id}` | File / delete |
 
@@ -66,7 +66,7 @@ The request keeps running if the client disconnects.
 ## Worker (on the VM, not for direct use)
 
 `GET /health` (loaded model, `busy`, `op`, `jobs`, `code_hash`), `GET /system/gpu`, `POST /models/stage`
-(streamed progress), `POST /models/load`, `POST /models/unload`, `POST /infer/chat`, `POST /infer/image-edit`
+(streamed progress), `POST /models/load`, `POST /models/unload`, `POST /infer/chat`, `POST /infer/image-edit`, `POST /infer/task` (Hugging Face task models: `{prompt, inputs, history, params}`; events `progress`, `image`, `audio`, `token`, `done`)
 (both take a `request_id`; NDJSON events `progress`, `token`, `image`, `video`, `done`, `error`),
 `GET /jobs`, `GET /jobs/{id}/events?after=N`, `POST /infer/cancel`, `GET /cache/status`,
 `DELETE /cache/drive/{model_id}`.

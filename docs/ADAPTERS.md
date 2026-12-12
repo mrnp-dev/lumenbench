@@ -10,6 +10,7 @@ settings) of an existing family from the UI or an agent; adding a new *family* m
 | `llama_server` | `text_chat`, `multimodal_chat` | Any GGUF chat model via llama.cpp's `llama-server` | `mmproj` enables images; `supports_video_in` sends videos as `input_video` (needs a video-capable build, built automatically) |
 | `qwen_image_edit` | `image_edit` | Qwen-Image-Edit-style diffusers pipelines | 4-bit checkpoints that keep sensitive layers in BF16; LoRAs and a step-distillation toggle; optional replacement transformer component |
 | `wan_i2v` | `image_to_video` | Wan 2.2 I2V A14B | Base diffusers repo for text encoder/VAE plus a `gguf` component with the two experts; per-expert LoRAs; MP4 output |
+| `transformers_pipeline` | `task_pipeline` | Any Hugging Face transformers model in 24 categories via `transformers.pipeline` | The model's `task` selects the handler (`worker/pipeline_tasks.py`); takes image or audio attachments; returns text, images or audio. See [CATEGORIES.md](CATEGORIES.md) |
 
 `GET /api/adapters` returns the exact fields each family reads (the web form and MCP server are built from it).
 
