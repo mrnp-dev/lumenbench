@@ -15,6 +15,11 @@ supported model from Hugging Face); Lumen Bench handles provisioning, caching, t
 - **Bring your own models.** Ships empty. Add models in the app (from a Hugging Face repo or a
   template), with your AI agent (MCP), or in `data/registry.yaml`. Supported families: Qwen-Image-Edit-style diffusers pipelines (image
   edit), Wan 2.2 image-to-video, and GGUF chat models via `llama.cpp` (including image/video input).
+- **Categories and tags.** Every model has a Hugging Face category (all 52 are listed) and your own tags;
+  search and filter the model menu by them. Repos in a category Lumen Bench can't run yet are
+  recognised and explained instead of failing mysteriously.
+- **Guided first run.** A short in-app guide covers the Colab login, adding a model (optional), booting a GPU
+  and keeping costs down. Reopen it from the help button in the sidebar.
 - **Pay only while it runs.** Opening the app costs nothing. A GPU boots on your first message (or
   **Boot GPU**) and an idle watchdog stops it after 15 minutes (configurable).
 - **One model in VRAM at a time.** Switching models on the same GPU hot-swaps inside the running VM.
@@ -48,7 +53,7 @@ bash scripts/install-cli.sh                # installs `lumenbench` into ~/.local
 lumenbench --open                          # gateway on :8100, web UI on http://127.0.0.1:5174
 ```
 
-Then add your first model from the start screen.
+Then follow the in-app guide (it opens on your first visit) and add your first model from the start screen.
 
 ### Commands
 
@@ -78,6 +83,7 @@ Bench never touches them.
 - [Connect your AI agent (MCP)](docs/MCP.md): tools, setup for Claude Code / Codex / Antigravity, safety
 - [Architecture](docs/ARCHITECTURE.md): how the gateway, tunnel, worker and caches fit together
 - [HTTP API](docs/API.md): gateway endpoints, SSE events, OpenAI-compatible `/v1`
+- [Categories and tags](docs/CATEGORIES.md): Hugging Face categories, which ones can run, adding a runner
 - [Model types and adding one](docs/ADAPTERS.md)
 - [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 

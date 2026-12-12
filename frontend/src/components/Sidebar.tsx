@@ -10,6 +10,7 @@ import {
   RefreshCw,
   Search,
   Settings,
+  CircleHelp,
   SquarePen,
   Sun,
   Terminal,
@@ -56,6 +57,7 @@ interface SidebarProps {
   onOpenDriveCache: () => void;
   onToggleLogs: () => void;
   onOpenSettings: () => void;
+  onOpenGuide: () => void;
 }
 
 const DOT_COLOR_BY_STATE: Record<RuntimeState, string> = {
@@ -114,6 +116,7 @@ export function Sidebar({
   onOpenDriveCache,
   onToggleLogs,
   onOpenSettings,
+  onOpenGuide,
 }: SidebarProps) {
   const [query, setQuery] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -437,6 +440,15 @@ export function Sidebar({
             }`}
           >
             <Terminal className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={onOpenGuide}
+            title="Get started guide"
+            aria-label="Get started guide"
+            className="flex items-center justify-center rounded-xl py-2 text-zinc-600 transition hover:bg-zinc-200/70 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-chatdark-elevated dark:hover:text-zinc-100"
+          >
+            <CircleHelp className="h-4 w-4" />
           </button>
           <button
             type="button"

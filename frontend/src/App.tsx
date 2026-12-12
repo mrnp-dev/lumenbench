@@ -7,6 +7,7 @@ import { ChatThread } from "./components/ChatThread";
 import { Composer } from "./components/Composer";
 import { DriveAuthModal } from "./components/DriveAuthModal";
 import { DriveCacheModal } from "./components/DriveCacheModal";
+import { GetStartedModal, hasSeenGuide } from "./components/GetStartedModal";
 import { LogsDrawer } from "./components/LogsDrawer";
 import { ParamsDrawer } from "./components/ParamsDrawer";
 import { RuntimeBar } from "./components/RuntimeBar";
@@ -111,6 +112,8 @@ export function App() {
   };
   const [showDriveCache, setShowDriveCache] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showGuide, setShowGuide] = useState(false);
+  const guideChecked = useRef(false);
   const [showLogs, setShowLogs] = useState(false);
   const [showParams, setShowParams] = useState(false);
   const [view, setView] = useState<"chat" | "artifacts">("chat");
@@ -175,6 +178,10 @@ export function App() {
     ]);
     setModels(mRes.models);
     setPolicy(mRes.policy);
+    if (!guideChecked.current) {
+      guideChecked.current = true;
+      if (mRes.models.length === 0 && !hasSeenGuide()) setShowGuide(true);
+    }
     setSettings(sRes);
     setRuntime(rtRes);
     setConversations(convList);
@@ -666,6 +673,7 @@ export function App() {
         }}
         onToggleLogs={() => setShowLogs((v) => !v)}
         onOpenSettings={() => setShowSettings(true)}
+        onOpenGuide={() => setShowGuide(true)}
       />
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -757,6 +765,7 @@ export function App() {
           <main className="flex min-w-0 flex-1 flex-col">
             <ChatThread
               onAddModel={openAddModel}
+              onOpenGuide={() => setShowGuide(true)}
               messages={messages}
               activeModel={activeModel}
               streamingText={streamingText}
@@ -839,6 +848,13 @@ export function App() {
           driveAuthSession &&
           withBanner(api.completeDriveAuth(driveAuthSession.conversation_id, true))
         }
+      />
+
+      <GetStartedModal
+        open={showGuide}
+        hasModels={models.length > 0}
+        onClose={() => setShowGuide(false)}
+        onAddModel={openAddModel}
       />
 
       <ModelEditor
